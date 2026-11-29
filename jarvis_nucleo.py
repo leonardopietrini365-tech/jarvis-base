@@ -13,13 +13,11 @@ Pulsantiera (fissa in basso a sinistra), tasti che comandano Jarvis davvero:
              FINESTRE = passa da AUTO (le finestre si dissolvono quando lavori in un'altra app) a SEMPRE a NASCOSTE
              ✕ chiude il nucleo. Sulla tastiera 1-4 provano i colori del globo (con la finestra in primo piano).
 """
-import json
 import math
 import random
 import sys
 import threading
 import time
-import urllib.request
 
 from PyQt6.QtCore import Qt, QTimer, QPointF, QRectF
 from PyQt6.QtGui import (QBrush, QColor, QFont, QPainter, QPainterPath, QPen,
@@ -232,9 +230,7 @@ class Nucleo(QWidget):
         p.end()
 
 
-from jarvis_config import SERVER
-URL_STATO = SERVER + "/interazione"
-URL_COMANDO = SERVER + "/comando"
+from jarvis_config import leggi_json_jarvis
 SEMPRE = "--sempre" in sys.argv
 SENZA_TASTI = "--senza-tasti" in sys.argv
 
@@ -243,9 +239,7 @@ def invia_comando(azione):
     """Manda un comando al server in un thread, così la grafica non si blocca mai."""
     def vai():
         try:
-            rich = urllib.request.Request(URL_COMANDO, data=json.dumps({"azione": azione}).encode(),
-                                          headers={"Content-Type": "application/json"})
-            urllib.request.urlopen(rich, timeout=3).read()
+            leggi_json_jarvis("/comando", {"azione": azione}, timeout=3)
         except Exception:
             pass
     threading.Thread(target=vai, daemon=True).start()
@@ -261,9 +255,8 @@ class Ascoltatore(threading.Thread):
     def run(self):
         while True:
             try:
-                with urllib.request.urlopen(URL_STATO, timeout=1) as r:
-                    s = json.loads(r.read()).get("stato", "riposo")
-                    self.stato = s if s in STATI else "riposo"
+                s = leggi_json_jarvis("/interazione", timeout=1).get("stato")
+                self.stato = s if isinstance(s, str) and s in STATI else "riposo"
             except Exception:
                 self.stato = "riposo"
             time.sleep(0.4)

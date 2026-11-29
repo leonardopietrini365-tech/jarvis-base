@@ -7,19 +7,17 @@ Avvio:  python jarvis_note.py
 Uso:    COPIA mette il testo negli appunti del Mac · ✕ la chiude · si trascina tenendo premuto sul bordo o sul titolo.
         Il testo si può anche selezionare col mouse e copiare a pezzi. Esc la chiude.
 """
-import json
 import sys
 import threading
 import time
-import urllib.request
+from urllib.error import HTTPError
 
 from PyQt6.QtCore import QRectF, Qt, QTimer
 from PyQt6.QtGui import QColor, QFont, QPainter, QPen
 from PyQt6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QPushButton,
                              QTextEdit, QVBoxLayout, QWidget)
 
-from jarvis_config import SERVER
-URL_NOTA = SERVER + "/nota"
+from jarvis_config import leggi_json_jarvis
 BLU = (90, 190, 255)
 
 
@@ -34,14 +32,17 @@ class Ascoltatore(threading.Thread):
     def run(self):
         while True:
             try:
-                with urllib.request.urlopen(URL_NOTA, timeout=2) as r:
-                    d = json.loads(r.read())
+                d = leggi_json_jarvis("/nota", timeout=2)
                 if self.ultimo_id is None:
                     self.ultimo_id = d.get("id", 0)
                 elif d.get("id", 0) != self.ultimo_id:
                     self.ultimo_id = d.get("id", 0)
                     if d.get("testo", "").strip():
                         self.nuova = (d.get("titolo", "NOTA"), d["testo"])
+            except HTTPError as errore:
+                if errore.code in (401, 403):
+                    self.ultimo_id = None
+                    self.nuova = ("", "")
             except Exception:
                 pass
             time.sleep(1)
@@ -60,6 +61,7 @@ class FinestraNota(QWidget):
         r, g, b = BLU
 
         self.titolo = QLabel("NOTA")
+        self.titolo.setTextFormat(Qt.TextFormat.PlainText)
         self.titolo.setFont(QFont("Menlo", 11, QFont.Weight.Bold))
         chiudi = QPushButton("✕")
         chiudi.setFixedSize(28, 28)
@@ -129,7 +131,10 @@ class FinestraNota(QWidget):
 
     def controlla(self):
         nuova, self.ascoltatore.nuova = self.ascoltatore.nuova, None
-        if nuova:
+        if nuova == ("", ""):
+            self.testo.clear()
+            self.chiudi()
+        elif nuova:
             self.mostra(*nuova)
         self.opacita += ((1.0 if self.vuole else 0.0) - self.opacita) * 0.2
         if abs(self.opacita - self.ultima_opacita) > 0.004:

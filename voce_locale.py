@@ -8,8 +8,6 @@ import sys
 import threading
 from pathlib import Path
 
-import numpy as np
-
 CARTELLA = Path(__file__).resolve().parent / "modelli"
 MODELLO = str(CARTELLA / "kokoro-v1.0.onnx")
 VOCI_FILE = str(CARTELLA / "voices-v1.0.bin")
@@ -23,10 +21,14 @@ _stile = None
 _blocco = threading.Lock()
 
 
+def disponibile():
+    return Path(MODELLO).is_file() and Path(VOCI_FILE).is_file()
+
+
 def _carica():
     global _kokoro, _stile
-    if not (Path(MODELLO).exists() and Path(VOCI_FILE).exists()):
-        raise RuntimeError("modello Kokoro non scaricato in modelli/ (vedi README): uso la voce di riserva")
+    if not disponibile():
+        raise RuntimeError("Modello Kokoro non scaricato in modelli/.")
     with _blocco:
         if _kokoro is None:
             from kokoro_onnx import Kokoro
@@ -41,6 +43,8 @@ def _carica():
 
 def precarica():
     """Carica il modello in anticipo, così la prima frase non aspetta."""
+    if not disponibile():
+        return
     try:
         _carica()
     except Exception as e:
@@ -53,6 +57,8 @@ def pcm_locale(testo):
     if not testo:
         return b""
     k, stile = _carica()
+    import numpy as np
+
     with _blocco:
         campioni, _ = k.create(testo, voice=stile, speed=VELOCITA, lang="it")
     return (np.clip(campioni, -1.0, 1.0) * 32767).astype(np.int16).tobytes()

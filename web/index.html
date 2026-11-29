@@ -93,11 +93,11 @@ button:hover,button:focus-visible{background:rgba(var(--rgb1),.15);outline:0;box
   #left,#right{display:none}
   .chat{grid-row:3;display:flex;flex-direction:column;gap:8px;max-height:46vh;min-height:0}
   #storico{display:flex;flex:1;min-height:0}
-  #reply{display:none}
+  #reply{min-height:2.5em;max-height:5em;overflow:auto;margin:0;font-size:12px}
   form{flex-wrap:wrap;padding:8px}
   input{flex:1 1 100%;font-size:16px}
-  #v,#w{display:none}
-  #m,form button[type=submit]{flex:1;min-height:52px;font-size:12px}
+  #v{display:none}
+  #m,#w,form button[type=submit]{flex:1;min-height:48px;padding:0 8px;font-size:12px}
   #m{background:rgba(var(--rgb1),.14);border-color:var(--c1)}
 }
 </style>
@@ -133,7 +133,7 @@ button:hover,button:focus-visible{background:rgba(var(--rgb1),.15);outline:0;box
   <div class="chat">
     <div id="storico" aria-live="polite"></div>
     <div id="reply" aria-live="polite">Scrivimi qualcosa o premi Voce per sentirmi.</div>
-    <form id="f"><input id="q" placeholder="Chiedi a Jarvis" autocomplete="off" aria-label="Messaggio per Jarvis"><button type="button" id="v">Voce</button><button type="button" id="m">Parla</button><button type="button" id="w">Ascolto: no</button><button type="submit">Invia</button></form>
+    <form id="f"><input id="q" placeholder="Chiedi a Jarvis" autocomplete="off" maxlength="4000" aria-label="Messaggio per Jarvis"><button type="button" id="v">Voce</button><button type="button" id="m">Parla</button><button type="button" id="w" aria-pressed="false">Attiva «Hey Jarvis»</button><button type="submit" id="invia">Invia</button></form>
   </div>
 </div>
 <div id="nota" role="dialog" aria-label="Nota del cervello"><button type="button" id="notaX" aria-label="Chiudi">×</button><h3 id="notaT"></h3><p id="notaP"></p></div>
@@ -145,9 +145,9 @@ const VELOCITA_STREAM = 1.0;      // 1.0 = tono naturale (valori sopra 1 alzano 
 const VOCE_STREAM = true;         // true = voce in streaming; false = file intero (più robusto su iPhone)
 const VELOCITA = 1.2;            // velocità della voce: 1.0 normale, 1.2 più svelta
 const VOLUME_AVVIO = 0.6;        // volume del suono di avvio: 0 = muto, 1 = massimo
-const VOCE_AVVIO = true;         // Jarvis legge ad alta voce le righe dell'avvio: false per toglierla
+const VOCE_AVVIO = false;        // la pagina si apre senza richieste audio
 const FRASI_AVVIO = ['Inizializzazione dei sistemi completata.', 'Rete neurale online.', 'Collegamento al cervello stabilito.', 'Sintesi vocale pronta.'];
-let CFG = {nome: '', titolo: 'signore', lat: '', lon: ''};   // arriva da /config (file .env del server)
+let CFG = {nome: '', titolo: 'signore', lat: '', lon: '', voce_server: false};
 const chiamata = () => CFG.nome || CFG.titolo;
 // ===========================================
 
@@ -319,13 +319,18 @@ async function meteo(){
     const d=await(await fetch(u)).json(),c=d.current,g=d.daily;
     $('meteoT').textContent=Math.round(c.temperature_2m)+'°';
     $('meteoD').textContent=METEO[c.weather_code]||'—';
-    $('meteoX').innerHTML='Min '+Math.round(g.temperature_2m_min[0])+'° · Max '+Math.round(g.temperature_2m_max[0])+'°<br>Pioggia '+(g.precipitation_probability_max[0]??'—')+'% · Umidità '+c.relative_humidity_2m+'%<br>Vento '+Math.round(c.wind_speed_10m)+' km/h'}
+    $('meteoX').replaceChildren('Min '+Math.round(g.temperature_2m_min[0])+'° · Max '+Math.round(g.temperature_2m_max[0])+'°',
+      document.createElement('br'), 'Pioggia '+(g.precipitation_probability_max[0]??'—')+'% · Umidità '+c.relative_humidity_2m+'%',
+      document.createElement('br'), 'Vento '+Math.round(c.wind_speed_10m)+' km/h')}
   catch(e){$('meteoD').textContent='Meteo non disponibile'}}
 fetch('/config').then(r=>r.json()).then(c=>{CFG=Object.assign(CFG,c);tick();meteo()}).catch(()=>meteo());setInterval(meteo,15*60*1000);
 
 async function aggiornaStato(){
   try{const d=await(await fetch('/stato')).json();
-    $('servizi').innerHTML=d.servizi.map(x=>'<div class="row"><i class="dot '+(x.ok?'':'off')+'"></i>'+x.nome+'<span class="s">'+(x.nota||(x.ok?'attivo':'fermo'))+'</span></div>').join('');
+    $('servizi').replaceChildren(...d.servizi.map(x=>{
+      const voce=document.createElement('div'), luce=document.createElement('i'), stato=document.createElement('span');
+      voce.className='row';luce.className=x.ok?'dot':'dot off';stato.className='s';
+      stato.textContent=x.nota||(x.ok?'Configurato':'Da configurare');voce.append(luce,x.nome,stato);return voce}));
     $('motore').textContent=d.motore;
   }catch(e){}}
 aggiornaStato();setInterval(aggiornaStato,10000);
@@ -337,13 +342,16 @@ function sottotitola(text,sec,prima){clearInterval(sottoTimer);const el=$('reply
   const n=text.length,t0=performance.now();el.textContent=pre;
   sottoTimer=setInterval(()=>{const k=Math.min(n,Math.ceil((performance.now()-t0)/(sec*1000)*n));el.textContent=pre+text.slice(0,k);if(k>=n)clearInterval(sottoTimer)},40)}
 
+function continuaDopoVoce(){if(window.afterSpeak){const f=window.afterSpeak;window.afterSpeak=null;f()}}
 function speakSistema(text){
-  if(!('speechSynthesis' in window)){$('reply').textContent=text;return}
+  if(!('speechSynthesis' in window)){$('reply').textContent=text;continuaDopoVoce();return}
   speechSynthesis.cancel();
   const u=new SpeechSynthesisUtterance(text);u.lang='it-IT';
   const v=speechSynthesis.getVoices().find(x=>x.lang&&x.lang.startsWith('it'));if(v)u.voice=v;
   u.rate=.95;u.pitch=.8;
-  u.onstart=()=>{talking=true;sottotitola(text,text.length*.075)};u.onerror=()=>{talking=false;$('reply').textContent=text};u.onend=()=>{talking=false;clearInterval(sottoTimer);$('reply').textContent=text;if(window.afterSpeak){const f=window.afterSpeak;window.afterSpeak=null;f()}};
+  const mio=turnoVoce;
+  const fine=()=>{if(mio!==turnoVoce)return;talking=false;clearInterval(sottoTimer);$('reply').textContent=text;continuaDopoVoce()};
+  u.onstart=()=>{if(mio===turnoVoce){talking=true;sottotitola(text,text.length*.075)}};u.onerror=fine;u.onend=fine;
   speechSynthesis.speak(u)}
 let audioCorrente=null,turnoVoce=0;const cacheVoce={};
 function scaricaVoce(t){if(cacheVoce[t])return Promise.resolve(cacheVoce[t]);
@@ -410,6 +418,7 @@ async function parlaStream(text,mio){
   return true}
 async function speak(text,pezzi){
   const mio=++turnoVoce;fermaVoce();clearInterval(sottoTimer);
+  if(!CFG.voce_server){speakSistema(text);return}
   let ok=false;try{ok=VOCE_STREAM?await parlaStream(text,mio):false}catch(e){ok=false}
   if(ok||mio!==turnoVoce)return;
   speakFile(text,pezzi,mio)}
@@ -427,23 +436,32 @@ function illumina(q){const p=norm(q).split(' ').filter(w=>w.length>=4&&!VUOTE.ha
 
 function messaggio(chi,testo){if(!testo)return;const box=$('storico'),d=document.createElement('div');d.className='msg '+chi;d.textContent=testo;box.append(d);
   while(box.children.length>40)box.firstChild.remove();box.scrollTop=box.scrollHeight}
-$('f').onsubmit=async e=>{e.preventDefault();const q=$('q').value.trim();if(!q)return;$('q').value='';messaggio('io',q);
+let inviando=false;
+$('f').onsubmit=async e=>{e.preventDefault();const q=$('q').value.trim();if(!q||inviando)return;
+  if(wakeOn&&mode==='cmd'&&CHIUDI.test(norm(q))){$('q').value='';riprendi();return}
+  inviando=true;$('invia').disabled=true;$('q').value='';messaggio('io',q);
   clearInterval(sottoTimer);
   if(RIC.test(q.toLowerCase()))illumina(q);
   $('reply').textContent='Elaboro...';elaboro=true;
-  try{const r=await fetch('/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:q})});
-    const d=await r.json();elaboro=false;messaggio('jarvis',d.reply||'');
+  const richiesta=new AbortController();const timer=setTimeout(()=>richiesta.abort(),75000);
+  try{const r=await fetch('/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:q}),signal:richiesta.signal});
+    const d=await r.json();
+    if(!r.ok){if(r.status===409&&!$('q').value)$('q').value=q;throw new Error(d.errore||'Richiesta non riuscita.')}
+    elaboro=false;messaggio('jarvis',d.reply||'');
     if(d.neuroni&&d.neuroni.length){const usati=new Set(d.neuroni);accesi=new Set();G.nodi.forEach((n,i)=>{if(usati.has(n.e+'|'+n.t))accesi.add(i)});if(accesi.size)accesiFino=performance.now()+15000}
     say(d.reply||'Non ho ricevuto una risposta.',d.pezzi)}
-  catch(err){elaboro=false;talking=false;if(window.afterSpeak){const f=window.afterSpeak;window.afterSpeak=null;f()}$('reply').textContent='Il collegamento con il cervello non risponde. Controlla che server.py sia acceso.';messaggio('jarvis','Il collegamento con il cervello non risponde.')}};
+  catch(err){const testo=err.name==='AbortError'?'Jarvis non ha confermato l’esito. Controlla prima di riprovare.':
+      err instanceof TypeError?'Il server Jarvis non risponde.':err.message;
+    $('reply').textContent=testo;messaggio('jarvis',testo);continuaDopoVoce()}
+  finally{clearTimeout(timer);elaboro=false;inviando=false;$('invia').disabled=false}};
 
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 let rec=null,ascolto=false;
 $('m').onclick=()=>{
   if(!SR){$('reply').textContent='Il microfono funziona solo con Chrome.';return}
   if(ascolto){rec.stop();return}
-  if(wakeOn){wakeOn=false;mode='idle';try{wakeRec.stop()}catch(_){};setW()}
-  speechSynthesis.cancel();talking=false;
+  if(wakeOn)fermaAscolto();
+  ++turnoVoce;fermaVoce();talking=false;
   rec=new SR();rec.lang='it-IT';rec.interimResults=true;rec.continuous=false;
   rec.onstart=()=>{segnala('ascolto');ascolto=true;$('m').textContent='Ascolto';$('reply').textContent='Ti ascolto.'};
   rec.onresult=e=>{let t='';for(const r of e.results)t+=r[0].transcript;$('q').value=t;
@@ -452,45 +470,53 @@ $('m').onclick=()=>{
   rec.onend=()=>{segnala('fine_ascolto');ascolto=false;$('m').textContent='Parla'};
   rec.start()};
 
-let wakeOn=false,wakeRec=null,mode='idle';
-const NOME=/(jarvis|giarvis|garvis|jarvi|giarvi|yarvis|jervis|gervis)/;
-function norm(t){return t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9\s]/g,' ').replace(/\s+/g,' ')}
+let wakeOn=false,wakeRec=null,mode='idle',timerAscolto;
+const NOME=/(?:jarvis|giarvis|garvis|jarvi|giarvi|yarvis|jervis|gervis)/;
+const SVEGLIA_ESPLICITA=new RegExp('^(?:(?:hey|hei|ehi|ei|svegliati|sveglia) '+NOME.source+'|'+NOME.source+' sei sveglio)\\b');
+const CHIUDI=/^(?:riposo (?:jarvis|giarvis)|(?:jarvis|giarvis) riposo|basta cosi|grazie jarvis|a dopo jarvis|puoi andare|torna in standby)$/;
+function norm(t){return t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9\s]/g,' ').replace(/\s+/g,' ').trim()}
 const CASA=/sono a casa|sono tornat|siamo a casa|siamo tornati/;
-function isCasa(t){return CASA.test(norm(t))}
-function isWake(t){t=norm(t);return NOME.test(t)&&(/sveglio/.test(t)||(/svegli/.test(t)&&/casa/.test(t)))}
-function setW(){$('w').textContent='Ascolto: '+(wakeOn?'sì':'no')}
-function startWake(){
-  if(!SR||!wakeOn||mode!=='wait')return;
-  wakeRec=new SR();wakeRec.lang='it-IT';wakeRec.continuous=true;wakeRec.interimResults=true;
-  wakeRec.onresult=e=>{if(mode!=='wait')return;let t='';
-    for(let i=Math.max(0,e.results.length-2);i<e.results.length;i++)t+=' '+e.results[i][0].transcript;
-    if(isCasa(t)){mode='cmd';try{wakeRec.stop()}catch(_){};rientro()}
-    else if(isWake(t)){mode='cmd';try{wakeRec.stop()}catch(_){};svegliato()}};
-  wakeRec.onend=()=>{if(wakeOn&&mode==='wait')setTimeout(startWake,300)};
-  wakeRec.onerror=e=>{if(e.error==='not-allowed'){wakeOn=false;mode='idle';setW();$('reply').textContent='Consenti il microfono a Chrome per questo sito.'}};
-  try{wakeRec.start()}catch(_){}}
-let sessione=false,silenzi=0;const CHIUDI=/(basta cosi|grazie jarvis|a dopo jarvis|puoi andare|torna in standby)/;
-function svegliato(){const f='Sono qui, '+chiamata()+'. Dimmi.';$('reply').textContent=f;sessione=true;silenzi=0;window.afterSpeak=ascoltaComando;speak(f)}
+function setW(){const bottone=$('w');bottone.setAttribute('aria-pressed',String(wakeOn));
+  bottone.textContent=wakeOn?(mode==='cmd'?'Disattiva ascolto':'In attesa di Hey Jarvis'):'Attiva «Hey Jarvis»'}
+function fermaAscolto(){wakeOn=false;mode='idle';clearTimeout(timerAscolto);window.afterSpeak=null;
+  const r=wakeRec;wakeRec=null;if(r){try{r.abort()}catch(_){}}segnala('fine_ascolto');setW()}
+function programmaAscolto(){clearTimeout(timerAscolto);timerAscolto=setTimeout(avviaAscolto,350)}
+function erroreAscolto(){fermaAscolto();$('reply').textContent='Riconoscimento vocale non disponibile. Controlla microfono e permessi, poi riattivalo.'}
+function avviaAscolto(){
+  if(!wakeOn||wakeRec)return;
+  const inAttesa=mode==='wait', r=wakeRec=new SR();let dopo;
+  r.lang='it-IT';r.continuous=inAttesa;r.interimResults=false;
+  if(!inAttesa)r.onstart=()=>segnala('ascolto');
+  r.onresult=e=>{
+    if(wakeRec!==r||dopo)return;
+    const ultimo=e.results[e.results.length-1];if(!ultimo?.isFinal)return;
+    const testo=ultimo[0].transcript.trim(), normale=norm(testo);
+    if(!normale||(inAttesa&&!SVEGLIA_ESPLICITA.test(normale)))return;
+    if(inAttesa){mode='cmd';setW();dopo=CASA.test(normale)?rientro:svegliato}
+    else if(CHIUDI.test(normale))dopo=riprendi;
+    else dopo=()=>{if(inviando){programmaAscolto();return}
+      $('q').value=testo.slice(0,4000);window.afterSpeak=programmaAscolto;$('f').requestSubmit()};
+    try{r.stop()}catch(_){}
+  };
+  r.onend=()=>{if(wakeRec!==r)return;wakeRec=null;if(!inAttesa)segnala('fine_ascolto');
+    if(wakeOn){if(dopo)dopo();else programmaAscolto()}};
+  r.onerror=e=>{if(wakeRec===r&&e.error!=='no-speech')erroreAscolto()};
+  try{r.start()}catch(_){erroreAscolto()}
+}
+function svegliato(){window.afterSpeak=programmaAscolto;say('Sono qui, '+chiamata()+'. Dimmi.')}
 async function rientro(){let f='Bentornato a casa, '+CFG.titolo+'.';
   $('reply').textContent='Bentornato a casa…';elaboro=true;
   try{const d=await(await fetch('/rientro')).json();if(d.testo)f=d.testo}catch(_){}
-  elaboro=false;sessione=true;silenzi=0;window.afterSpeak=ascoltaComando;say(f)}
-function attivaAscolto(){if(!SR||wakeOn)return;wakeOn=true;setW();mode='wait';startWake();
-  $('reply').textContent='In ascolto. Dica "Sono a casa".'}
-function riprendi(){setTimeout(()=>{mode='wait';if(wakeOn)startWake()},600)}
-function ascoltaComando(){
-  const r=new SR();r.lang='it-IT';r.interimResults=true;r.continuous=false;let inviato=false;r.onstart=()=>segnala('ascolto');
-  const timer=setTimeout(()=>{try{r.stop()}catch(_){}},9000);
-  r.onresult=e=>{let t='';for(const x of e.results)t+=x[0].transcript;$('q').value=t;
-    if(e.results[e.results.length-1].isFinal&&!inviato){inviato=true;clearTimeout(timer);if(CHIUDI.test(norm(t)))sessione=false;silenzi=0;window.afterSpeak=sessione?()=>setTimeout(ascoltaComando,400):riprendi;$('f').requestSubmit()}};
-  r.onerror=()=>{};
-  r.onend=()=>{segnala('fine_ascolto');clearTimeout(timer);if(!inviato){if(sessione&&++silenzi<3){setTimeout(ascoltaComando,300)}else{sessione=false;$('reply').textContent='Torno in attesa. Dì la frase per risvegliarmi.';riprendi()}}};
-  try{r.start()}catch(_){riprendi()}}
+  elaboro=false;if(wakeOn&&mode==='cmd'){window.afterSpeak=programmaAscolto;say(f)}}
+function attivaAscolto(){if(!SR||wakeOn||ascolto)return;wakeOn=true;mode='wait';setW();avviaAscolto();
+  if(wakeOn)$('reply').textContent='In attesa. Dì «Hey Jarvis».'}
+function riprendi(){mode='wait';window.afterSpeak=null;++turnoVoce;fermaVoce();talking=false;clearInterval(sottoTimer);setW();
+  const r=wakeRec;wakeRec=null;if(r){try{r.abort()}catch(_){}}segnala('fine_ascolto');
+  $('reply').textContent='In attesa di «Hey Jarvis».';programmaAscolto()}
 $('w').onclick=()=>{
-  if(!SR){$('reply').textContent='L\'ascolto funziona solo con Chrome.';return}
-  wakeOn=!wakeOn;setW();
-  if(wakeOn){mode='wait';startWake();$('reply').textContent='In ascolto. Dì: "Jarvis, sei sveglio?" oppure "Svegliati Jarvis, sono a casa".'}
-  else{mode='idle';try{wakeRec.stop()}catch(_){};$('reply').textContent='Ascolto disattivato.'}};
+  if(!SR){$('reply').textContent='Il browser non offre il riconoscimento vocale. Puoi usare la tastiera.';return}
+  if(!wakeOn)attivaAscolto();
+  else{fermaAscolto();$('reply').textContent='Ascolto disattivato.'}};
 
 // ===== Rete del cervello =====
 const GIRO=2*Math.PI/(180*60);   // un giro completo ogni 180 secondi (circa)

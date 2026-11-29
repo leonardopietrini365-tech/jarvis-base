@@ -8,17 +8,15 @@ e che modo hai scelto col tasto FINESTRE (AUTO, SEMPRE, NASCOSTE).
   SEMPRE    sempre visibili.      NASCOSTE   sempre nascoste.
 Se macOS non permette di vedere l'app in primo piano, le finestre restano sempre visibili (come prima).
 """
-import json
 import threading
 import time
-import urllib.request
 
 try:
     from AppKit import NSWorkspace
 except Exception:                       # senza pyobjc: nessun controllo, finestre sempre visibili
     NSWorkspace = None
 
-from jarvis_config import SERVER
+from jarvis_config import leggi_json_jarvis
 APP_SCRIVANIA = {"Finder", "Python", "python", "Python3", "Jarvis"}
 SECONDI_DOPO_JARVIS = 8                 # dopo che Jarvis ha parlato, le finestre restano visibili ancora un po'
 
@@ -46,8 +44,7 @@ class Visibilita(threading.Thread):
             self.app = app_in_primo_piano()
             interazione = "riposo"
             try:
-                with urllib.request.urlopen(SERVER + "/visibilita", timeout=2) as r:
-                    d = json.loads(r.read())
+                d = leggi_json_jarvis("/visibilita", timeout=2)
                 self.modo = d.get("modo", "auto")
                 self.voce = d.get("voce", True)
                 interazione = d.get("interazione", "riposo")

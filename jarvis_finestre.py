@@ -18,7 +18,6 @@ import math
 import sys
 import threading
 import time
-import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -28,7 +27,7 @@ from PyQt6.QtWidgets import QApplication, QHBoxLayout, QLabel, QPushButton, QVBo
 
 from jarvis_visibilita import Visibilita
 
-from jarvis_config import SERVER
+from jarvis_config import leggi_json_jarvis
 CARTELLA = Path(__file__).resolve().parent
 FILE_LAYOUT = CARTELLA / "layout_finestre.json"
 BLU = (90, 190, 255)
@@ -55,8 +54,7 @@ def etichetta(testo="", corpo=11, grassetto=False, tenue=False, rich=False):
     e.setFont(QFont("Menlo", corpo, QFont.Weight.Bold if grassetto else QFont.Weight.Normal))
     if tenue:
         e.setObjectName("tenue")
-    if rich:
-        e.setTextFormat(Qt.TextFormat.RichText)
+    e.setTextFormat(Qt.TextFormat.RichText if rich else Qt.TextFormat.PlainText)
     e.setWordWrap(True)
     return e
 
@@ -100,20 +98,19 @@ class Dati:
     def _ciclo_finestre(self):
         while True:
             try:
-                with urllib.request.urlopen(SERVER + "/finestre", timeout=3) as r:
-                    self.finestre = json.loads(r.read())
+                self.finestre = leggi_json_jarvis("/finestre", timeout=3)
                 self.raggiungibile = True
             except Exception:
+                self.finestre = {}
                 self.raggiungibile = False
             time.sleep(3)
 
     def _ciclo_grafo(self):
         while True:
             try:
-                with urllib.request.urlopen(SERVER + "/cervello", timeout=20) as r:
-                    self.grafo = json.loads(r.read())
+                self.grafo = leggi_json_jarvis("/cervello", timeout=20)
             except Exception:
-                pass
+                self.grafo = {"nodi": [], "legami": []}
             time.sleep(60)
 
 
@@ -296,7 +293,13 @@ class Conversazione(Finestra):
 
     def aggiorna(self, d):
         scambi = d.get("conversazione") or []
-        ultimo = scambi[-1]["id"] if scambi else 0
+        if not scambi:
+            if self.dati.raggiungibile:
+                self.ultimo_id = 0
+            self.testo.clear()
+            self.nascondi()
+            return
+        ultimo = scambi[-1]["id"]
         if self.ultimo_id is None:
             self.ultimo_id = ultimo
             return
@@ -305,7 +308,7 @@ class Conversazione(Finestra):
             r, g, b = BLU
             blocchi = []
             for s in scambi[-3:]:
-                blocchi.append(f"<span style='color:rgba({r},{g},{b},150)'>TU {s['ora']}</span><br>{html.escape(breve(s['tu'], 160))}"
+                blocchi.append(f"<span style='color:rgba({r},{g},{b},150)'>TU {html.escape(breve(s['ora'], 12))}</span><br>{html.escape(breve(s['tu'], 160))}"
                                f"<br><span style='color:rgb({r},{g},{b})'>JARVIS</span><br>{html.escape(breve(s['jarvis'], 260))}")
             self.testo.setText("<br><br>".join(blocchi))
             self.chiudi_alle = time.time() + SECONDI_CONVERSAZIONE

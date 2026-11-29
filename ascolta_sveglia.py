@@ -1,32 +1,30 @@
 """Orecchio di Jarvis: ascolta sempre il microfono offline (Vosk), senza aprire Chrome.
 
-Quando senti "Sveglia Jarvis" (o "Jarvis, sei sveglio?", "Svegliati Jarvis, sono a casa") risponde a voce,
+Quando sente "Hey Jarvis" o "Sveglia Jarvis" risponde a voce,
 poi ti ascolta, manda la domanda al cervello e legge la risposta con la voce Kokoro. La pagina web
-reagisce da sola. Dopo tre silenzi di fila, oppure con "basta così", "grazie Jarvis", "torna in standby",
-torna in attesa della frase di risveglio.
+reagisce da sola. Resta in conversazione fino a "riposo Jarvis", agli altri saluti di chiusura
+o al tasto ATTESA.
 
 Uso:
   python ascolta_sveglia.py            # servizio normale (con il server già acceso)
   python ascolta_sveglia.py --prova    # stampa ciò che sente, senza rispondere
 """
 import difflib, io, json, os, queue, re, shutil, subprocess, sys, tempfile, threading, time, unicodedata, wave
-import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 CARTELLA = Path(__file__).resolve().parent
 MODELLO = CARTELLA / "modelli" / "vosk-it"
-from jarvis_config import SERVER
+from jarvis_config import leggi_json_jarvis, richiesta_jarvis
 from impostazioni import nome_utente, titolo
 NOME = nome_utente() or titolo()                  # come ti chiama Jarvis (NOME nel .env)
 VELOCITA = 1.15                                   # velocità della voce (afplay)
 PAROLA_SVEGLIA = ("svegli", "ascolt")             # sveglia, svegliati, sveglio / ascolta, ascoltami
-FRASI_SVEGLIA = ["svegliati jarvis", "sveglia jarvis"]   # il secondo orecchio conosce solo queste
+FRASI_SVEGLIA = ["svegliati jarvis", "sveglia jarvis", "hey jarvis", "ehi jarvis"]
+RISVEGLIO_BREVE = re.compile(r"^(?:hey|hei|ehi|ei)[ ,]+(?:jarvis|giarvis|jervis|jarvi|giarvi)\b")
 NON_JARVIS = {"che", "e", "dai", "su", "forza", "amore", "tesoro", "presto"}   # "svegliati che è tardi" non è per me
 NOMI =["jarvis", "giarvis", "jervis", "gervis", "garvis", "service", "charles", "jarvi", "giarvi", "travis", "davis"]
 PAUSA_DOPO_SVEGLIA = 3                            # secondi in cui ignora una nuova sveglia
-SECONDI_SILENZIO = 8                              # attesa di una tua frase prima di contare un silenzio
-SILENZI_MASSIMI = 3
 CHIUDI = re.compile(r"(basta cosi|grazie jarvis|a dopo jarvis|puoi andare|torna in standby)|^(basta|cosi)$")   # "così" da solo: spesso "basta" si perde
 PAROLE_ATTESA = ("attesa", "standby")
 PROVA = "--prova" in sys.argv
@@ -47,7 +45,10 @@ def somiglia_a_jarvis(parola):
 
 
 def e_la_sveglia(testo):
-    parole = testo.lower().split()
+    testo = norm(testo.strip())
+    if RISVEGLIO_BREVE.match(testo):
+        return True
+    parole = testo.split()
     for i, p in enumerate(parole):
         if p.startswith(PAROLA_SVEGLIA):
             if p.startswith("ascolt") and len(parole) > 4:      # "ascolta" dentro una frase lunga non è un risveglio
@@ -61,7 +62,10 @@ def e_la_sveglia(testo):
 def conferma_sveglia(primo):
     """Il secondo orecchio sente "svegliati Jarvis" in quasi ogni frase con "svegliati": il primo deve
     aver sentito "svegli..." a inizio frase, non seguito da parole come "che" o "dai"."""
-    parole = norm(primo).split()
+    testo = norm(primo.strip())
+    if RISVEGLIO_BREVE.match(testo):
+        return True
+    parole = testo.split()
     for i, p in enumerate(parole[:2]):
         if p.startswith("svegli"):
             return i + 1 == len(parole) or parole[i + 1] not in NON_JARVIS
@@ -70,11 +74,15 @@ def conferma_sveglia(primo):
 
 ATTESA_SECCA = {"attesa", "in attesa", "vai in attesa", "metti in attesa", "mettiti in attesa",
                 "standby", "in standby", "vai in standby", "mettiti in standby"}
+RIPOSO = re.compile(r"^(?:(?:jarvis|giarvis)[ ,]+riposo|riposo[ ,]+(?:jarvis|giarvis))[.!?]*$")
 
 
 def e_attesa(testo):
     """"Jarvis attesa", "Jarvis in standby", oppure la sola frase "vai in attesa"."""
-    parole = norm(testo).split()
+    testo = norm(testo.strip())
+    if RIPOSO.fullmatch(testo):
+        return True
+    parole = testo.split()
     if " ".join(parole) in ATTESA_SECCA:
         return True
     for i, p in enumerate(parole):
@@ -86,23 +94,13 @@ def e_attesa(testo):
 
 
 # ------------------------------------------------------------------ server ---
-def chiama(percorso, dati=None, timeout=90):
-    if dati is None:
-        rich = urllib.request.Request(SERVER + percorso)
-    else:
-        rich = urllib.request.Request(SERVER + percorso, data=json.dumps(dati).encode(),
-                                      headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(rich, timeout=timeout) as r:
-        return r.read()
-
-
 def segnala(stato, durata=None):
     """Dice al server cosa sta facendo Jarvis: lo leggono il nucleo e l'HUD."""
     try:
         d = {"stato": stato}
         if durata:
             d["durata"] = durata
-        chiama("/interazione", d, timeout=2)
+        leggi_json_jarvis("/interazione", d, timeout=2)
     except Exception:
         pass
 
@@ -110,7 +108,8 @@ def segnala(stato, durata=None):
 # -------------------------------------------------------------------- voce ---
 def scarica_voce(testo):
     try:
-        return chiama("/tts", {"text": testo}, timeout=40)
+        with richiesta_jarvis("/tts", {"text": testo}, timeout=40) as risposta:
+            return risposta.read()
     except Exception as e:
         log("Voce non disponibile dal server:", str(e)[:100])
         return None
@@ -163,16 +162,16 @@ def accendi_schermo():
 
 
 def riproduci(wav):
-    percorso = os.path.join(tempfile.gettempdir(), "jarvis_orecchio.wav")
-    with open(percorso, "wb") as f:
-        f.write(wav)
     try:
         with wave.open(io.BytesIO(wav)) as w:
             durata = w.getnframes() / w.getframerate() / VELOCITA
     except Exception:
         durata = 5
-    segnala("parla", durata + 0.5)
-    suona(percorso)
+    with tempfile.NamedTemporaryFile(suffix=".wav") as f:
+        f.write(wav)
+        f.flush()
+        segnala("parla", durata + 0.5)
+        suona(f.name)
 
 
 def parla(testo, pezzi=None):
@@ -187,15 +186,15 @@ def parla(testo, pezzi=None):
             if wav:
                 riproduci(wav)
             else:                                   # server senza voce: uso quella di sistema
-                if MAC:
-                    subprocess.run(["/usr/bin/say", "-v", "Alice", p])
+                if MAC and not INTERROMPI.is_set():
+                    subprocess.run(["/usr/bin/say", "-v", "Alice"], input=p, text=True)
                 else:
                     log("Il server non ha la voce e questo computer non ne ha una di riserva")
 
 
 def chiedi(domanda):
     try:
-        d = json.loads(chiama("/chat", {"message": domanda}, timeout=120))
+        d = leggi_json_jarvis("/chat", {"message": domanda}, timeout=120)
         return d.get("reply") or "Non ho ricevuto una risposta.", d.get("pezzi")
     except Exception:
         return "Il collegamento con il cervello non risponde.", None
@@ -214,7 +213,7 @@ class AscoltaComandi(threading.Thread):
     def run(self):
         while True:
             try:
-                d = json.loads(chiama("/comando", timeout=2))
+                d = leggi_json_jarvis("/comando", timeout=2)
                 self.voce = d.get("voce", True)
                 if self.ultimo_id is None:
                     self.ultimo_id = d.get("id", 0)
@@ -223,20 +222,20 @@ class AscoltaComandi(threading.Thread):
                     azione = d.get("azione", "")
                     if azione in ("ascolta", "attesa"):
                         ferma_voce()                # non aspetta la fine della frase: taglia subito
-                    self.coda.put(azione)
+                        self.coda.put(azione)
             except Exception:
                 pass
             time.sleep(0.5)
 
 
 def saluta(testo):
-    log("Sveglia riconosciuta:", testo)
+    log("Sveglia riconosciuta")
     accendi_schermo()                                               # sul Mac accende lo schermo
     segnala("ascolto")
     frase = "Sono qui, %s. Dimmi." % NOME
     if re.search(r"\b(sono a casa|sono tornat\w|siamo a casa|siamo tornati)\b", norm(testo)):   # "...sono a casa"
         try:
-            frase = json.loads(chiama("/rientro", timeout=60)).get("testo") or frase
+            frase = leggi_json_jarvis("/rientro", timeout=60).get("testo") or frase
         except Exception:
             frase = "Bentornato a casa, %s." % titolo()
     parla(frase)
@@ -253,10 +252,13 @@ def main():
     modello = Model(str(MODELLO))
     rec = KaldiRecognizer(modello, 16000)
     rec_sveglia = KaldiRecognizer(modello, 16000, json.dumps(FRASI_SVEGLIA + ["[unk]"]))   # sbaglia molto meno su "Jarvis"
-    coda = queue.Queue()
+    coda = queue.Queue(maxsize=32)
 
     def ricevi(dati, frame, tempo, stato):
-        coda.put(bytes(dati))
+        try:
+            coda.put_nowait(bytes(dati))
+        except queue.Full:
+            pass
 
     def svuota():                                   # scarta l'audio accumulato mentre Jarvis parlava
         while not coda.empty():
@@ -264,12 +266,14 @@ def main():
         rec.Reset()
         rec_sveglia.Reset()
 
-    modo, ultimo, silenzi, t_parlato, t_sveglia, testo_sveglia, muto = "attesa", 0.0, 0, 0.0, 0.0, "", 0
+    modo, ultimo, t_sveglia, testo_sveglia, muto = "attesa", 0.0, 0.0, "", 0
+    ultimo_segnale_ascolto = 0.0
     frase, t_frase, t_dubbio = "", 0.0, 0.0         # ultima cosa sentita dal primo orecchio, per confermare il secondo
     comandi = AscoltaComandi()
-    comandi.start()
+    if not PROVA:
+        comandi.start()
     with sd.RawInputStream(samplerate=16000, blocksize=4000, dtype="int16", channels=1, callback=ricevi):
-        log("In ascolto di \"Sveglia Jarvis\"" + (" (modalità prova)" if PROVA else ""))
+        log('In ascolto di "Hey Jarvis" o "Sveglia Jarvis"' + (" (modalità prova)" if PROVA else ""))
         while True:
             try:
                 dati = coda.get(timeout=10)
@@ -299,7 +303,7 @@ def main():
                 if azione == "ascolta":
                     saluta("")
                     svuota()
-                    modo, silenzi, t_parlato = "comando", 0, time.time()
+                    modo = "comando"
                 elif azione == "attesa" and modo != "attesa":
                     parla("D'accordo, signore. Resto in attesa.")
                     modo = "attesa"
@@ -312,14 +316,15 @@ def main():
                 presa = bool(testo) and e_la_sveglia(testo)
                 if rec_sveglia.AcceptWaveform(dati):
                     sentita = json.loads(rec_sveglia.Result()).get("text", "")
-                    if not presa and re.search(r"svegli\w* jarvis|jarvis svegli", sentita):
+                    if not presa and e_la_sveglia(sentita):
                         t_dubbio = ora              # decido quando il primo orecchio ha finito la frase
                 if t_dubbio and not presa and (finale or ora - t_dubbio > 1.5):
                     primo = frase if ora - t_frase < 3 else ""
                     presa = conferma_sveglia(primo)
-                    log("Secondo orecchio: svegliati jarvis / primo: %s -> %s" % (primo, "sveglio" if presa else "scarto"))
+                    if PROVA:
+                        log("Secondo riconoscimento:", "sveglio" if presa else "scarto")
                     testo, t_dubbio = testo or primo, 0.0
-                if finale and testo and not presa and any(p.startswith(PAROLA_SVEGLIA) or somiglia_a_jarvis(p)
+                if PROVA and finale and testo and not presa and any(p.startswith(PAROLA_SVEGLIA) or somiglia_a_jarvis(p)
                                                           for p in testo.split()):
                     log("Sveglia mancata? Ho sentito:", testo)     # per capire come Vosk storpia la frase
                 if comandi.voce and presa and ora - ultimo > PAUSA_DOPO_SVEGLIA:
@@ -335,17 +340,16 @@ def main():
                 if finale or ora - t_sveglia > 1.8:
                     saluta(testo_sveglia)
                     svuota()
-                    modo, silenzi, t_parlato = "comando", 0, time.time()
+                    modo = "comando"
 
             else:                                   # modo == "comando": conversazione attiva
-                if testo and not finale:
-                    t_parlato = ora                 # sta parlando: non conto silenzi
+                if ora - ultimo_segnale_ascolto > 7:
+                    segnala("ascolto")
+                    ultimo_segnale_ascolto = ora
                 if finale and testo:
-                    log("Hai detto:", testo)
                     if e_la_sveglia(testo):         # "svegliati Jarvis" a conversazione già aperta
                         saluta(testo)
                         svuota()
-                        silenzi, t_parlato = 0, time.time()
                         continue
                     if CHIUDI.search(norm(testo)) or e_attesa(testo):
                         parla("D'accordo, signore. Resto in attesa.")
@@ -354,19 +358,10 @@ def main():
                         svuota()
                         continue
                     risposta, pezzi = chiedi(testo)
-                    log("Jarvis:", risposta[:120])
                     parla(risposta, pezzi)
                     svuota()
-                    silenzi, t_parlato = 0, time.time()
                     segnala("ascolto")
-                elif ora - t_parlato > SECONDI_SILENZIO:
-                    silenzi += 1
-                    t_parlato = ora
-                    if silenzi >= SILENZI_MASSIMI:
-                        log("Silenzio prolungato: torno in attesa della sveglia")
-                        modo = "attesa"
-                        segnala("fine_ascolto")
-                        svuota()
+                    ultimo_segnale_ascolto = time.time()
 
 
 if __name__ == "__main__":

@@ -8,8 +8,8 @@ Opzioni: --normale       non la tiene sopra le altre finestre
 Esc chiude. Sotto il 20% di batteria (a batteria) tutto l'HUD diventa rosso.
 Il server di Jarvis deve essere acceso (localhost:8765).
 """
+import html
 import json
-import os
 import re
 import subprocess
 import sys
@@ -26,7 +26,7 @@ from PyQt6.QtWidgets import (QApplication, QGraphicsOpacityEffect, QHBoxLayout, 
 
 from jarvis_visibilita import Visibilita
 
-from jarvis_config import SERVER
+from jarvis_config import leggi_json_jarvis, richiesta_jarvis
 from impostazioni import env, nome_utente, titolo
 LAT, LON = env.get("LAT", ""), env.get("LON", "")    # coordinate per il meteo (LAT e LON nel .env)
 SOGLIA_BATTERIA = 20               # sotto questa percentuale, a batteria: allarme rosso
@@ -63,7 +63,7 @@ def prendi(url, timeout=4):
 def leggi_batteria():
     """Batteria del Mac con pmset. None se il computer non ha batteria (es. mini PC)."""
     try:
-        out = subprocess.run(["pmset", "-g", "batt"], capture_output=True, text=True, timeout=5).stdout
+        out = subprocess.run(["/usr/bin/pmset", "-g", "batt"], capture_output=True, text=True, timeout=5).stdout
     except Exception:
         return None
     m = re.search(r"(\d+)%;\s*([^;]+);?\s*(\d+:\d+)?", out)
@@ -92,17 +92,18 @@ class Dati(threading.Thread):
         while True:
             ora = time.time()
             try:
-                self.interazione = prendi(SERVER + "/interazione", 1).get("stato", "riposo")
+                self.interazione = leggi_json_jarvis("/interazione", timeout=1).get("stato", "riposo")
                 self.server_ok = True
                 if self.interazione != "riposo":
                     self.ultimo_attivo = ora
             except Exception:
                 self.server_ok = False
+                self.stato = {}
             if self.server_ok and ora - t_stato > 5:
                 try:
-                    self.stato = prendi(SERVER + "/stato", 8)
+                    self.stato = leggi_json_jarvis("/stato", timeout=8)
                 except Exception:
-                    pass
+                    self.stato = {}
                 t_stato = ora
             if ora - t_meteo > 600:
                 try:
@@ -130,14 +131,12 @@ def parla(testo):
     """Fa dire una frase alla voce di Jarvis (Kokoro, dal server) con afplay di macOS."""
     def lavoro():
         try:
-            rich = urllib.request.Request(SERVER + "/tts", data=json.dumps({"text": testo}).encode(),
-                                          headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(rich, timeout=20) as r:
+            with richiesta_jarvis("/tts", {"text": testo}, timeout=20) as r:
                 wav = r.read()
-            percorso = os.path.join(tempfile.gettempdir(), "jarvis_avvio.wav")
-            with open(percorso, "wb") as f:
+            with tempfile.NamedTemporaryFile(suffix=".wav") as f:
                 f.write(wav)
-            subprocess.run(["afplay", "-r", "1.15", percorso])
+                f.flush()
+                subprocess.run(["/usr/bin/afplay", "-r", "1.15", f.name], timeout=60)
         except Exception:
             pass
     threading.Thread(target=lavoro, daemon=True).start()
@@ -336,8 +335,7 @@ def etichetta(testo="", corpo=11, grassetto=False, tenue=False, rich=False):
     e.setFont(QFont("Menlo", corpo, QFont.Weight.Bold if grassetto else QFont.Weight.Normal))
     if tenue:
         e.setObjectName("tenue")
-    if rich:
-        e.setTextFormat(Qt.TextFormat.RichText)
+    e.setTextFormat(Qt.TextFormat.RichText if rich else Qt.TextFormat.PlainText)
     e.setWordWrap(True)
     return e
 
@@ -584,8 +582,8 @@ class Hud(QWidget):
         righe = []
         for s in d.stato.get("servizi", []):
             colore = "rgb(%d,%d,%d)" % (VERDE if s.get("ok") else ROSSO)
-            nota = ('  <span style="opacity:0.6">%s</span>' % s["nota"]) if s.get("nota") else ""
-            righe.append('<span style="color:%s">●</span> %s%s' % (colore, s["nome"], nota))
+            nota = ('  <span style="opacity:0.6">%s</span>' % html.escape(s["nota"])) if s.get("nota") else ""
+            righe.append('<span style="color:%s">●</span> %s%s' % (colore, html.escape(s["nome"]), nota))
         self.l_serv.setText("<br>".join(righe) if righe else "—")
         prop = d.stato.get("proposte", [])
         self.l_prop.setText("\n\n".join(prop) if prop else "nessuna proposta")

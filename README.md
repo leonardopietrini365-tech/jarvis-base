@@ -2,13 +2,11 @@
 
 Un assistente personale **in italiano**, ispirato al maggiordomo digitale dei film: lo chiami con la voce
 ("Svegliati Jarvis"), gli scrivi da una pagina web con il nucleo animato, lo usi dallo smartphone o da Telegram,
-e ti tiene d'occhio la posta. Funziona con **servizi gratuiti** e la voce gira **sul tuo computer**.
+e ti aiuta a consultare la posta. Puoi usare i comandi locali subito e aggiungere i servizi IA e la voce a scelta.
 
 Questa è la versione **Base**: la prima interfaccia e le funzioni essenziali.
 
-> 🇬🇧 *Italian-language personal assistant (voice wake word, web HUD, Telegram, Gmail digest) built on free services:
-> Groq/Gemini for the brain, local Kokoro TTS and Vosk wake word. See "Installazione" below — commands are the same in
-> any language.*
+> 🇬🇧 *Italian-language personal assistant with a web dashboard, optional Groq/Gemini, local voice, Telegram and read-only Gmail.*
 
 <p align="center"><img src="immagini/hud-mac.jpg" alt="L'HUD di J.A.R.V.I.S. sulla scrivania del Mac" width="900"></p>
 
@@ -22,12 +20,12 @@ Questa è la versione **Base**: la prima interfaccia e le funzioni essenziali.
 
 | | |
 |---|---|
-| 🎙️ **Voce** | Dì *"Svegliati Jarvis"* e parla. Ascolto della parola di risveglio offline (Vosk), voce naturale locale (Kokoro). Con *"Svegliati Jarvis, sono a casa"* ti dà il bentornato con il meteo. |
+| 🎙️ **Voce** | Dì *«Hey Jarvis»* e parla. Dì *«Riposo Jarvis»* per tornare in attesa. L’agente locale usa Vosk per l’ascolto e Kokoro per la sintesi. |
 | 🖥️ **Pagina web** | Il pannello J.A.R.V.I.S. con il nucleo di neuroni animato, ora, meteo, stato dei servizi e la rete dei tuoi appunti. Si apre nel browser, anche come "app" sulla schermata Home dello smartphone. |
-| 🧠 **Cervello gratuito** | Risposte veloci con Groq, Gemini di riserva. *"Jarvis ragiona"* attiva la modalità di ragionamento approfondito. Ricerca sul web facoltativa (Tavily). |
-| 📝 **Appunti** | *"Appunta: …"* salva una nota; *"Cosa ho scritto su …?"* la ritrova per significato, non solo per parole. |
-| ✉️ **Posta** | *"Ci sono email importanti?"* riassume la casella Gmail. Ogni mezz'ora Jarvis ti avvisa su Telegram solo delle email che contano (proposte, scadenze, persone che aspettano una risposta). Sola lettura: non tocca mai le tue email. |
-| 📱 **Telegram** | Scrivi o manda un vocale a Jarvis da ovunque: ai vocali risponde con un vocale. *"Mandamelo su Telegram"* ti invia l'ultima risposta da copiare. |
+| 🧠 **Conversazione IA** | Risposte con Groq o Gemini, con passaggio di riserva se configuri entrambi. *«Jarvis ragiona»* chiede una risposta approfondita. Ricerca web con Tavily facoltativa. |
+| 📝 **Appunti** | *«Appunta: …»* salva una nota. *«Cosa ho scritto su …?»* la cerca localmente. La ricerca per significato si abilita a parte. |
+| ✉️ **Posta** | Cerca e legge estratti Gmail con `gmail.readonly`. Gli avvisi facoltativi usano l’etichetta Importante di Gmail e comunicano il conteggio dei nuovi messaggi. |
+| 📱 **Telegram** | Scrivi al bot dalla chat privata abbinata. La trascrizione dei vocali si abilita a parte. *«Mandamelo su Telegram»* invia l’ultima risposta alla chat abbinata. |
 | 💠 **HUD per Mac** | Sulla scrivania del Mac: pannello blu trasparente (ora, meteo, batteria, servizi, posta), un globo indipendente che cambia colore quando Jarvis ascolta, pensa o parla, finestre a vetro (posta importante, rete degli appunti, conversazione) che si dissolvono quando lavori in un'altra app, e la finestra delle note da copiare. |
 
 ---
@@ -82,48 +80,60 @@ ci trovi molti altri contenuti che possono darti spunti e ispirazione per modifi
 - `ffmpeg` per i vocali di Telegram (`brew install ffmpeg` sul Mac, `sudo apt install ffmpeg` su Linux).
 - Su Linux, per il microfono: `sudo apt install libportaudio2`.
 
-## Installazione
+## Avvio della web app
+
+Con Python 3.10–3.13, puoi iniziare senza chiavi o modelli.
 
 ```bash
-git clone https://github.com/<tuo-utente>/jarvis-base.git
+git clone https://github.com/leonardopietrini365-tech/jarvis-base.git
 cd jarvis-base
+./avvia.sh --web
+```
+
+Apri **http://127.0.0.1:8765** sullo stesso computer. Prova «Che ore sono?»,
+«Appunta: chiamare il veterinario» e «Cosa ho scritto sul veterinario?».
+Per spegnere Jarvis, premi `Ctrl+C` nel terminale.
+
+### Configurare voce locale e servizi
+
+```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 ./scarica_modelli.sh          # voce Kokoro e ascolto Vosk, circa 400 MB, una volta sola
-cp .env.example .env          # poi apri .env e compila le tue chiavi (vedi sotto)
+cp -n .env.example .env       # conserva un file .env già esistente
+chmod 600 .env
 ./avvia.sh
 ```
 
 Apri **http://localhost:8765**. Ecco Jarvis.
 
-### Le chiavi (tutte gratuite)
+### Autorizzazioni facoltative
 
-Si scrivono nel file `.env`, che resta solo sul tuo computer.
+Imposta le chiavi nel file `.env` locale o tra i segreti dell’ambiente che esegue Jarvis. Verifica quote e costi del piano scelto.
 
 | Chiave | Dove si prende | Serve per |
 |---|---|---|
 | `GROQ_API_KEY` | [console.groq.com/keys](https://console.groq.com/keys) | il cervello veloce, i vocali di Telegram |
-| `GEMINI_API_KEY` | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) | cervello di riserva, appunti per significato, voce di riserva |
-| `TAVILY_API_KEY` | [app.tavily.com](https://app.tavily.com) | ricerca sul web (facoltativa) |
+| `GEMINI_API_KEY` | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) | conversazione e fallback. Gli appunti semantici e la voce remota si attivano separatamente |
+| `TAVILY_API_KEY` | [app.tavily.com](https://app.tavily.com) | ricerca sul web quando la chiedi |
 
 Basta una delle prime due; con entrambe Jarvis è più affidabile.
 
 ### Telegram (facoltativo)
 
 1. In Telegram scrivi a **@BotFather** → `/newbot` → scegli un nome. Ti dà il **token**: mettilo in `TELEGRAM_BOT_TOKEN`.
-2. Scrivi un messaggio qualsiasi al tuo nuovo bot.
-3. Apri nel browser `https://api.telegram.org/bot<IL-TUO-TOKEN>/getUpdates` e cerca `"chat":{"id":123456789`:
-   quel numero va in `TELEGRAM_CHAT_ID`.
+2. Con il bot Jarvis fermo, esegui `python3 telegram_bot.py --trova-chat` e invia il codice mostrato alla chat privata del bot.
+3. Salva l’ID restituito in `TELEGRAM_CHAT_ID`. Per consentire la trascrizione remota, imposta `JARVIS_TELEGRAM_VOCALI=1`.
 
 Jarvis risponde **solo** a quella chat.
 
 ### Posta Gmail (facoltativa)
 
-1. Sul tuo account Google attiva la **verifica in due passaggi**.
-2. Vai su [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords) e crea una
-   **password per le app** (16 lettere).
-3. Mettila in `GMAIL_PASSWORD_APP` e il tuo indirizzo in `GMAIL_INDIRIZZO`. In `EMAIL_ESCLUDI` puoi elencare i mittenti
-   da ignorare (banche, negozi…).
+1. In Google Cloud abilita **Gmail API**, configura il consenso OAuth e crea un client **App desktop**.
+2. Imposta `GMAIL_CLIENT_ID` e `GMAIL_CLIENT_SECRET`. Se l’app Google è in modalità Test, aggiungi il tuo account come utente di test.
+3. Esegui `python3 gmail_lettura.py collega` sul computer che esegue Jarvis e approva la sola lettura nella pagina Google. Per revocarla, usa `python3 gmail_lettura.py scollega`.
+
+Il consenso viene salvato con permessi privati in `~/.config/jarvis-base/gmail.json`. Un’app Google esterna in Test può richiedere un nuovo consenso dopo sette giorni. Per gli avvisi, imposta `JARVIS_POSTA_AVVISI=1` e abbina Telegram. Il primo controllo crea il registro iniziale e i successivi notificano solo il conteggio dei nuovi importanti. [Autorizzazioni Gmail](https://developers.google.com/workspace/gmail/api/auth/scopes) · [OAuth per app desktop](https://developers.google.com/identity/protocols/oauth2/native-app)
 
 ### L'HUD sul Mac (facoltativo)
 
@@ -134,29 +144,25 @@ Jarvis risponde **solo** a quella chat.
 
 Le finestre si trascinano e ricordano la posizione. Il tasto **FINESTRE** sotto il globo passa da *auto* (si
 dissolvono quando lavori in un'altra app) a *sempre* a *nascoste*. Se Jarvis gira su un altro computer di casa, scrivi
-il suo indirizzo in un file `server_jarvis.txt` (per esempio `http://192.168.1.50:8765`).
+il suo indirizzo HTTPS in `server_jarvis.txt` oppure imposta `JARVIS_SERVER` e la stessa `JARVIS_PASSWORD` sul client HUD.
 
 ### Dallo smartphone
 
-Nel `.env` metti `JARVIS_HOST=0.0.0.0` e riavvia. Dallo smartphone, sulla stessa rete Wi‑Fi, apri
-`http://<indirizzo-del-computer>:8765` e aggiungi la pagina alla schermata Home: diventa un'app.
-La chat e la voce di Jarvis funzionano subito; per parlargli **dal microfono dello smartphone** il browser vuole una
-connessione sicura (HTTPS), quindi da fuori casa usa Telegram.
+Per usarlo dal telefono, configura un proxy HTTPS privato che inoltri a `127.0.0.1:8765` conservando il nome host pubblico. Nel server imposta `JARVIS_ORIGINE` con quell’origine HTTPS e `JARVIS_PASSWORD` con una password dedicata di almeno 16 caratteri. Nel browser accedi come `jarvis`. Tieni la porta applicativa nella rete privata.
 
-> ⚠️ Non aprire mai Jarvis direttamente a internet (port forwarding): legge la tua posta e i tuoi appunti.
-> Per usarlo da fuori casa c'è Telegram, oppure una rete privata come Tailscale.
+Su un browser compatibile, premi **Attiva «Hey Jarvis»** e consenti il microfono una volta. Tieni la scheda aperta. Il riconoscimento web può usare il servizio del browser. Per l’ascolto offline continuativo, usa l’agente Vosk su Mac o Linux. [Riconoscimento Web Speech](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition)
 
 ---
 
 ## Come si parla con Jarvis
 
-- **"Svegliati Jarvis"** / **"Jarvis, sei sveglio?"** → si mette in ascolto. Poi parla normalmente.
+- **«Hey Jarvis»** → si mette in ascolto. Puoi continuare la conversazione durante le pause.
 - **"Svegliati Jarvis, sono a casa"** → bentornato con il meteo.
-- **"Grazie Jarvis"**, **"basta così"**, **"torna in standby"** → torna ad aspettare.
+- **«Riposo Jarvis»** → torna ad aspettare la frase di risveglio.
 - **"Jarvis ragiona"** → ragionamento approfondito; **"rapido"** per tornare normale.
 - **"Appunta: …"**, **"Cosa ho scritto su …?"**
 - **"Ci sono email importanti?"**, **"Riassumimi la posta"**
-- **"Mandamelo su Telegram"**, **"Scrivimi su Telegram una lista della spesa"**
+- **«Mandamelo su Telegram»**, **«Mandami su Telegram: ricordati della riunione»**
 - **"Cerca le notizie su …"** (con Tavily)
 
 Prova l'ascolto senza risposte con `python ascolta_sveglia.py --prova`: stampa quello che sente.
@@ -169,11 +175,12 @@ Nella cartella `servizi/` ci sono i servizi systemd. Copiali e attivali per il t
 mkdir -p ~/.config/systemd/user
 cp servizi/*.service ~/.config/systemd/user/
 systemctl --user daemon-reload
-systemctl --user enable --now jarvis-server jarvis-telegram jarvis-posta jarvis-sveglia
+systemctl --user enable --now jarvis-server
 sudo loginctl enable-linger $USER     # così partono anche senza fare login
 ```
 
 I servizi si aspettano il progetto in `~/jarvis-base`: se è altrove, modifica le righe `WorkingDirectory` ed `ExecStart`.
+Abilita separatamente `jarvis-telegram`, `jarvis-posta` e `jarvis-sveglia` dopo aver configurato ciascuna funzione.
 
 ## Come è fatto
 
@@ -187,14 +194,13 @@ I servizi si aspettano il progetto in `~/jarvis-base`: se è altrove, modifica l
 | `voce_locale.py` | la voce Kokoro (miscela di due voci, una italiana) |
 | `web/index.html` | la pagina J.A.R.V.I.S. |
 | `jarvis_hud.py`, `jarvis_nucleo.py`, `jarvis_finestre.py`, `jarvis_note.py` | l'HUD per Mac: pannello, globo, finestre a vetro, note |
-| `impostazioni.py` | legge il file `.env` |
+| `impostazioni.py` | legge `.env` e le variabili d’ambiente |
 
 ## Privacy
 
-- La voce e l'ascolto della parola di risveglio girano sul tuo computer.
-- Il testo delle domande va al servizio del cervello che configuri (Groq e/o Gemini) secondo le loro condizioni.
-- Le email e gli appunti vengono mandati al cervello solo quando li chiedi, e mai a Groq insieme alla cronologia.
-- Chiavi, appunti e copie della voce restano nella cartella del progetto e sono esclusi da Git (`.gitignore`).
+- Le domande libere e un contesto limitato della conversazione vanno al fornitore IA configurato. Gli estratti di posta e i comandi per gli appunti restano fuori da quel contesto.
+- `JARVIS_EMBEDDINGS_CLOUD=1` autorizza l’invio della domanda e fino a 32 appunti da indicizzare a Gemini quando fai una ricerca. `JARVIS_VOCE_REMOTA=1` permette di inviare il testo della sintesi a Gemini quando la voce locale è indisponibile.
+- Chiavi e appunti sono esclusi da Git. L’audio generato dal server usa una cache limitata in memoria.
 
 ## Ringraziamenti
 

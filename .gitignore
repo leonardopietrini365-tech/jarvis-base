@@ -1,10 +1,12 @@
 # segreti e dati personali: non vanno mai su GitHub
 .env
+.env.*
+!.env.example
+client_secret_*.json
 server_jarvis.txt
 posta_viste.json
 sveglia_voce.txt
-cervello/note.md
-cervello/.indice.json
+cervello/
 voci.json
 # file generati
 cache_voce/

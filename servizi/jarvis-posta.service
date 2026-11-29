@@ -8,6 +8,7 @@ After=jarvis-server.service
 WorkingDirectory=%h/jarvis-base
 ExecStart=%h/jarvis-base/.venv/bin/python controlla_posta.py
 Restart=always
+RestartPreventExitStatus=78
 RestartSec=10
 
 [Install]
