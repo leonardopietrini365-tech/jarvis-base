@@ -1,27 +1,19 @@
-"""
-Jarvis – dove si trova il server (per l'orecchio, ascolta_sveglia.py).
-  1. se esiste la variabile JARVIS_SERVER, vale quella;
-  2. altrimenti, se esiste il file server_jarvis.txt accanto a questi script, vale il suo contenuto;
-  3. altrimenti è http://localhost:8765 (tutto sullo stesso computer).
-Serve solo se il microfono è su un computer diverso da quello del server:
-    echo http://indirizzo-del-server:8765 > server_jarvis.txt
-"""
-import os
-from pathlib import Path
+"""Indirizzo locale e trasporto autenticato per Vosk e HUD."""
+import urllib.request
+from urllib.parse import urlsplit
+from impostazioni import PORTA
+from local_auth import token
+from local_ai import NoRedirect
+
+SERVER = f"http://127.0.0.1:{PORTA}"
+_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 
 
-def indirizzo_server():
-    valore = os.environ.get("JARVIS_SERVER", "").strip()
-    if not valore:
-        f = Path(__file__).resolve().parent / "server_jarvis.txt"
-        try:
-            valore = f.read_text().strip().splitlines()[0].strip()
-        except Exception:
-            valore = ""
-    valore = (valore or "http://localhost:8765").rstrip("/")
-    if not valore.startswith("http"):
-        valore = "http://" + valore
-    return valore
-
-
-SERVER = indirizzo_server()
+def local_urlopen(request, *args, **kwargs):
+    if isinstance(request, str):
+        request = urllib.request.Request(request)
+    parsed = urlsplit(request.full_url)
+    if parsed.scheme != "http" or parsed.netloc != f"127.0.0.1:{PORTA}":
+        raise RuntimeError("Connessione esterna non autorizzata")
+    request.add_header("X-Jarvis-Token", token())
+    return _opener.open(request, *args, **kwargs)

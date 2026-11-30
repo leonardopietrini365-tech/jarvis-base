@@ -11,9 +11,6 @@
 <meta name="theme-color" content="#02070d">
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" href="/icona.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
 :root{--rgb1:46,168,255;--rgb2:27,134,217;--rgbink:207,232,255;--rgbdim:15,53,82;--rgbpanel:8,22,38;--bg2:#06182a;--bg:#02060c;--c1:#2ea8ff;--c2:#1b86d9;--dim:#0f3552;--ink:#cfe8ff;--warn:#ffb347;--ok:#35f2a0;--panel:rgba(var(--rgbpanel),.58);color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#02060c;--ink:#cfe8ff}}
@@ -313,7 +310,7 @@ function suonoAvvio(){
 
 // ===== Meteo (Open-Meteo, gratuito, senza chiave) =====
 const METEO={0:'Sereno',1:'Quasi sereno',2:'Poco nuvoloso',3:'Coperto',45:'Nebbia',48:'Nebbia con brina',51:'Pioviggine leggera',53:'Pioviggine',55:'Pioviggine intensa',56:'Pioviggine gelata',57:'Pioviggine gelata',61:'Pioggia debole',63:'Pioggia',65:'Pioggia forte',66:'Pioggia gelata',67:'Pioggia gelata',71:'Neve debole',73:'Neve',75:'Neve forte',77:'Nevischio',80:'Rovesci',81:'Rovesci',82:'Rovesci forti',85:'Rovesci di neve',86:'Rovesci di neve',95:'Temporale',96:'Temporale con grandine',99:'Temporale con grandine'};
-async function meteo(){
+async function meteo(){ $('meteoD').textContent='Meteo disabilitato in Fase 1';return;
   if(!CFG.lat||!CFG.lon){$('meteoD').textContent='Imposta LAT e LON nel file .env';return}
   try{const u='https://api.open-meteo.com/v1/forecast?latitude='+CFG.lat+'&longitude='+CFG.lon+'&current=temperature_2m,weather_code,wind_speed_10m,relative_humidity_2m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Europe%2FRome&forecast_days=1';
     const d=await(await fetch(u)).json(),c=d.current,g=d.daily;
@@ -337,7 +334,7 @@ function sottotitola(text,sec,prima){clearInterval(sottoTimer);const el=$('reply
   const n=text.length,t0=performance.now();el.textContent=pre;
   sottoTimer=setInterval(()=>{const k=Math.min(n,Math.ceil((performance.now()-t0)/(sec*1000)*n));el.textContent=pre+text.slice(0,k);if(k>=n)clearInterval(sottoTimer)},40)}
 
-function speakSistema(text){
+function speakSistema(text){$('reply').textContent=text;talking=false;return;
   if(!('speechSynthesis' in window)){$('reply').textContent=text;return}
   speechSynthesis.cancel();
   const u=new SpeechSynthesisUtterance(text);u.lang='it-IT';
@@ -437,10 +434,10 @@ $('f').onsubmit=async e=>{e.preventDefault();const q=$('q').value.trim();if(!q)r
     say(d.reply||'Non ho ricevuto una risposta.',d.pezzi)}
   catch(err){elaboro=false;talking=false;if(window.afterSpeak){const f=window.afterSpeak;window.afterSpeak=null;f()}$('reply').textContent='Il collegamento con il cervello non risponde. Controlla che server.py sia acceso.';messaggio('jarvis','Il collegamento con il cervello non risponde.')}};
 
-const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+const SR=null; // Web Speech non verificabile offline: usare Vosk nativo
 let rec=null,ascolto=false;
 $('m').onclick=()=>{
-  if(!SR){$('reply').textContent='Il microfono funziona solo con Chrome.';return}
+  if(!SR){$('reply').textContent='Microfono browser disabilitato: utilizzare Vosk locale.';return}
   if(ascolto){rec.stop();return}
   if(wakeOn){wakeOn=false;mode='idle';try{wakeRec.stop()}catch(_){};setW()}
   speechSynthesis.cancel();talking=false;
@@ -487,7 +484,7 @@ function ascoltaComando(){
   r.onend=()=>{segnala('fine_ascolto');clearTimeout(timer);if(!inviato){if(sessione&&++silenzi<3){setTimeout(ascoltaComando,300)}else{sessione=false;$('reply').textContent='Torno in attesa. Dì la frase per risvegliarmi.';riprendi()}}};
   try{r.start()}catch(_){riprendi()}}
 $('w').onclick=()=>{
-  if(!SR){$('reply').textContent='L\'ascolto funziona solo con Chrome.';return}
+  if(!SR){$('reply').textContent='Ascolto browser disabilitato: utilizzare Vosk locale.';return}
   wakeOn=!wakeOn;setW();
   if(wakeOn){mode='wait';startWake();$('reply').textContent='In ascolto. Dì: "Jarvis, sei sveglio?" oppure "Svegliati Jarvis, sono a casa".'}
   else{mode='idle';try{wakeRec.stop()}catch(_){};$('reply').textContent='Ascolto disattivato.'}};

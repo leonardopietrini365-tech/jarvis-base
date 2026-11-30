@@ -18,7 +18,7 @@ try:
 except Exception:                       # senza pyobjc: nessun controllo, finestre sempre visibili
     NSWorkspace = None
 
-from jarvis_config import SERVER
+from jarvis_config import SERVER, local_urlopen
 APP_SCRIVANIA = {"Finder", "Python", "python", "Python3", "Jarvis"}
 SECONDI_DOPO_JARVIS = 8                 # dopo che Jarvis ha parlato, le finestre restano visibili ancora un po'
 
@@ -46,7 +46,7 @@ class Visibilita(threading.Thread):
             self.app = app_in_primo_piano()
             interazione = "riposo"
             try:
-                with urllib.request.urlopen(SERVER + "/visibilita", timeout=2) as r:
+                with local_urlopen(SERVER + "/visibilita", timeout=2) as r:
                     d = json.loads(r.read())
                 self.modo = d.get("modo", "auto")
                 self.voce = d.get("voce", True)

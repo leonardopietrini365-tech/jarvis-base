@@ -26,9 +26,9 @@ from PyQt6.QtWidgets import (QApplication, QGraphicsOpacityEffect, QHBoxLayout, 
 
 from jarvis_visibilita import Visibilita
 
-from jarvis_config import SERVER
+from jarvis_config import SERVER, local_urlopen
 from impostazioni import env, nome_utente, titolo
-LAT, LON = env.get("LAT", ""), env.get("LON", "")    # coordinate per il meteo (LAT e LON nel .env)
+LAT, LON = "", ""  # meteo disabilitato in Fase 1
 SOGLIA_BATTERIA = 20               # sotto questa percentuale, a batteria: allarme rosso
 NOME = nome_utente() or titolo()   # come ti saluta Jarvis (NOME nel .env)
 VOCE_AVVIO = True                  # Jarvis dice a voce il saluto all'avvio: False per toglierla
@@ -56,7 +56,7 @@ def descrizione_meteo(c):
 
 
 def prendi(url, timeout=4):
-    with urllib.request.urlopen(url, timeout=timeout) as r:
+    with local_urlopen(url, timeout=timeout) as r:
         return json.loads(r.read())
 
 
@@ -132,7 +132,7 @@ def parla(testo):
         try:
             rich = urllib.request.Request(SERVER + "/tts", data=json.dumps({"text": testo}).encode(),
                                           headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(rich, timeout=20) as r:
+            with local_urlopen(rich, timeout=20) as r:
                 wav = r.read()
             percorso = os.path.join(tempfile.gettempdir(), "jarvis_avvio.wav")
             with open(percorso, "wb") as f:

@@ -16,12 +16,12 @@ from pathlib import Path
 
 CARTELLA = Path(__file__).resolve().parent
 MODELLO = CARTELLA / "modelli" / "vosk-it"
-from jarvis_config import SERVER
+from jarvis_config import SERVER, local_urlopen
 from impostazioni import nome_utente, titolo
 NOME = nome_utente() or titolo()                  # come ti chiama Jarvis (NOME nel .env)
 VELOCITA = 1.15                                   # velocità della voce (afplay)
-PAROLA_SVEGLIA = ("svegli", "ascolt")             # sveglia, svegliati, sveglio / ascolta, ascoltami
-FRASI_SVEGLIA = ["svegliati jarvis", "sveglia jarvis"]   # il secondo orecchio conosce solo queste
+PAROLA_SVEGLIA = ("svegli", "ascolt", "hey", "ehi")             # sveglia, svegliati, sveglio / ascolta, ascoltami
+FRASI_SVEGLIA = ["svegliati jarvis", "sveglia jarvis", "hey jarvis", "ehi jarvis"]   # il secondo orecchio conosce solo queste
 NON_JARVIS = {"che", "e", "dai", "su", "forza", "amore", "tesoro", "presto"}   # "svegliati che è tardi" non è per me
 NOMI =["jarvis", "giarvis", "jervis", "gervis", "garvis", "service", "charles", "jarvi", "giarvi", "travis", "davis"]
 PAUSA_DOPO_SVEGLIA = 3                            # secondi in cui ignora una nuova sveglia
@@ -92,7 +92,7 @@ def chiama(percorso, dati=None, timeout=90):
     else:
         rich = urllib.request.Request(SERVER + percorso, data=json.dumps(dati).encode(),
                                       headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(rich, timeout=timeout) as r:
+    with local_urlopen(rich, timeout=timeout) as r:
         return r.read()
 
 
@@ -188,7 +188,7 @@ def parla(testo, pezzi=None):
                 riproduci(wav)
             else:                                   # server senza voce: uso quella di sistema
                 if MAC:
-                    subprocess.run(["/usr/bin/say", "-v", "Alice", p])
+                    log("Kokoro non disponibile; fallback vocale disabilitato")
                 else:
                     log("Il server non ha la voce e questo computer non ne ha una di riserva")
 

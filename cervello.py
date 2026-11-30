@@ -7,6 +7,7 @@ cervello/.indice.json: ogni testo viene inviato una volta sola. Se Gemini non ri
 ricerca per parole come prima.
 """
 import hashlib, json, math, re, time, urllib.request
+from impostazioni import OFFLINE
 from pathlib import Path
 
 CERVELLO = Path(__file__).resolve().parent / "cervello"
@@ -68,7 +69,7 @@ def _leggi_indice():
 def _embedding(testi, chiave, compito):
     """Chiede a Gemini i vettori di significato, a gruppi di 50 (una richiesta per gruppo)."""
     global _errore_fino
-    if not chiave or time.time() < _errore_fino:
+    if OFFLINE or not chiave or time.time() < _errore_fino:
         return None
     vettori = []
     try:
@@ -95,6 +96,8 @@ def _normalizza(v):
 
 def aggiorna_indice(pezzi, chiave):
     """Calcola i vettori mancanti e restituisce {id: vettore} per tutti i pezzi che ce l'hanno."""
+    if OFFLINE or not chiave:
+        return {}
     indice = _leggi_indice()
     mancanti = [p for p in pezzi if p["id"] not in indice]
     if mancanti:

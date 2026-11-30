@@ -16,3 +16,5 @@ __pycache__/
 .DS_Store
 layout_finestre.json
 posta_importanti.json
+
+.jarvis-token

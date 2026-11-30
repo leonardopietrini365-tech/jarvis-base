@@ -7,6 +7,10 @@ import base64, json, shutil, subprocess, sys, tempfile, time, urllib.parse, urll
 from pathlib import Path
 
 from impostazioni import PORTA, env
+if __name__ == "__main__":
+    raise SystemExit("Servizio esterno disabilitato in Fase 1")
+else:
+    raise ImportError("Servizio esterno disabilitato in Fase 1")
 
 if not (env.get("TELEGRAM_BOT_TOKEN") and env.get("TELEGRAM_CHAT_ID")):
     sys.exit("Telegram non configurato: servono TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID nel .env (vedi README).")
