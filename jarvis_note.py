@@ -18,7 +18,7 @@ from PyQt6.QtGui import QColor, QFont, QPainter, QPen
 from PyQt6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QPushButton,
                              QTextEdit, QVBoxLayout, QWidget)
 
-from jarvis_config import SERVER
+from jarvis_config import SERVER, local_urlopen
 URL_NOTA = SERVER + "/nota"
 BLU = (90, 190, 255)
 
@@ -34,7 +34,7 @@ class Ascoltatore(threading.Thread):
     def run(self):
         while True:
             try:
-                with urllib.request.urlopen(URL_NOTA, timeout=2) as r:
+                with local_urlopen(URL_NOTA, timeout=2) as r:
                     d = json.loads(r.read())
                 if self.ultimo_id is None:
                     self.ultimo_id = d.get("id", 0)

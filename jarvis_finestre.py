@@ -28,7 +28,7 @@ from PyQt6.QtWidgets import QApplication, QHBoxLayout, QLabel, QPushButton, QVBo
 
 from jarvis_visibilita import Visibilita
 
-from jarvis_config import SERVER
+from jarvis_config import SERVER, local_urlopen
 CARTELLA = Path(__file__).resolve().parent
 FILE_LAYOUT = CARTELLA / "layout_finestre.json"
 BLU = (90, 190, 255)
@@ -100,7 +100,7 @@ class Dati:
     def _ciclo_finestre(self):
         while True:
             try:
-                with urllib.request.urlopen(SERVER + "/finestre", timeout=3) as r:
+                with local_urlopen(SERVER + "/finestre", timeout=3) as r:
                     self.finestre = json.loads(r.read())
                 self.raggiungibile = True
             except Exception:
@@ -110,7 +110,7 @@ class Dati:
     def _ciclo_grafo(self):
         while True:
             try:
-                with urllib.request.urlopen(SERVER + "/cervello", timeout=20) as r:
+                with local_urlopen(SERVER + "/cervello", timeout=20) as r:
                     self.grafo = json.loads(r.read())
             except Exception:
                 pass

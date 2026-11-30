@@ -232,7 +232,7 @@ class Nucleo(QWidget):
         p.end()
 
 
-from jarvis_config import SERVER
+from jarvis_config import SERVER, local_urlopen
 URL_STATO = SERVER + "/interazione"
 URL_COMANDO = SERVER + "/comando"
 SEMPRE = "--sempre" in sys.argv
@@ -245,7 +245,7 @@ def invia_comando(azione):
         try:
             rich = urllib.request.Request(URL_COMANDO, data=json.dumps({"azione": azione}).encode(),
                                           headers={"Content-Type": "application/json"})
-            urllib.request.urlopen(rich, timeout=3).read()
+            local_urlopen(rich, timeout=3).read()
         except Exception:
             pass
     threading.Thread(target=vai, daemon=True).start()
@@ -261,7 +261,7 @@ class Ascoltatore(threading.Thread):
     def run(self):
         while True:
             try:
-                with urllib.request.urlopen(URL_STATO, timeout=1) as r:
+                with local_urlopen(URL_STATO, timeout=1) as r:
                     s = json.loads(r.read()).get("stato", "riposo")
                     self.stato = s if s in STATI else "riposo"
             except Exception:

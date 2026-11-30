@@ -11,6 +11,10 @@ from html import unescape
 from pathlib import Path
 
 from impostazioni import CARTELLA, env
+if __name__ == "__main__":
+    raise SystemExit("Servizio esterno disabilitato in Fase 1")
+else:
+    raise ImportError("Servizio esterno disabilitato in Fase 1")
 from server import invia_telegram, prova_gemini, prova_groq
 
 VISTE = CARTELLA / "posta_viste.json"
