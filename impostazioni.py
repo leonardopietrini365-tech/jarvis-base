@@ -3,6 +3,7 @@
 Ogni programma di Jarvis fa:  from impostazioni import env, nome_utente
 """
 from pathlib import Path
+import os
 
 CARTELLA = Path(__file__).resolve().parent
 FILE_ENV = CARTELLA / ".env"
@@ -11,7 +12,7 @@ FILE_ENV = CARTELLA / ".env"
 def _leggi_env():
     valori = {}
     if not FILE_ENV.exists():
-        raise SystemExit("Manca il file .env: copia .env.example in .env e inserisci le tue chiavi (vedi README).")
+        return valori
     for riga in FILE_ENV.read_text(encoding="utf-8").splitlines():
         riga = riga.strip()
         if "=" in riga and not riga.startswith("#"):
@@ -22,9 +23,12 @@ def _leggi_env():
 
 
 env = _leggi_env()
+env.update({k: v for k, v in os.environ.items() if k.startswith(("JARVIS_", "GROQ_", "GEMINI_", "OLLAMA_"))})
+PROFILO = env.get("JARVIS_PROFILE", "local").lower()
+if PROFILO not in ("local", "cloud"):
+    raise SystemExit("JARVIS_PROFILE deve essere local o cloud")
+OFFLINE = PROFILO == "local"
 
-if not (env.get("GROQ_API_KEY") or env.get("GEMINI_API_KEY")):
-    raise SystemExit("Nel file .env serve almeno una chiave del cervello: GROQ_API_KEY o GEMINI_API_KEY (gratuite, vedi README).")
 
 
 def nome_utente():
@@ -38,4 +42,4 @@ def titolo():
 
 
 PORTA = int(env.get("JARVIS_PORTA", "8765"))
-HOST = env.get("JARVIS_HOST", "127.0.0.1")   # 127.0.0.1 = solo questo computer; 0.0.0.0 = anche la rete di casa
+HOST = "127.0.0.1"  # loopback anche in cloud nella fase 1
