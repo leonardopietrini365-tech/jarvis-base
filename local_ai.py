@@ -62,15 +62,15 @@ class OllamaProvider:
                 if item.get("name") == self.model or item.get("model") == self.model:
                     digest = item.get("digest", "").removeprefix("sha256:")
                     # Registry prefix is a manifest identity check, not a full byte-level audit.
-                    if digest.startswith(MODELS[self.model]):
+                    if re.fullmatch(r"[a-f0-9]{64}", digest) and digest.startswith(MODELS[self.model]):
                         result.update(model_available=True, digest=digest)
                     else:
                         result["error"] = "Digest del modello diverso dalla versione autorizzata."
                     break
             if not result["model_available"] and not result["error"]:
                 result["error"] = "Modello non installato. Installarlo esplicitamente; nessun download automatico."
-        except ProviderError as exc:
-            result["error"] = str(exc)
+        except (ProviderError, AttributeError, TypeError, ValueError) as exc:
+            result["error"] = str(exc) if isinstance(exc, ProviderError) else "Risposta di stato Ollama non valida."
         return result
 
     def generate(self, messages, deep=False):
@@ -83,7 +83,10 @@ class OllamaProvider:
         if self.model == "gpt-oss:20b":
             body["think"] = "high" if deep else "low"
         result = self._request("/api/chat", body, self.timeout)
-        reply = result.get("message", {}).get("content", "").strip()
+        try:
+            reply = result["message"]["content"].strip()
+        except (KeyError, TypeError, AttributeError) as exc:
+            raise ProviderError("invalid_response", "Risposta Ollama non valida.") from exc
         if not reply:
             raise ProviderError("empty_response", "Il modello non ha prodotto una risposta.")
         return reply
@@ -198,7 +201,7 @@ class Core:
             return "Modalità rapida attiva.", []
         if re.search(r"\b(telegram|meteo|mail|email|posta|internet|web)\b", lower):
             return "Integrazione esterna disabilitata nella Fase 1.", []
-        if any(p in lower for p in ("nei miei appunti", "nelle mie note", "cosa ricordi", "cosa avevo", "cosa ho scritto")):
+        if any(p in lower for p in ("nei miei appunti", "nelle mie note", "cosa ricordi", "cosa avevo", "cosa ho scritto", "cosa sai dei miei appunti")):
             found, nodes = self.memory.search(text)
             return found or "Nessun appunto corrispondente.", nodes
         system = ("Sei Jarvis, assistente in italiano. Non inventare azioni, accessi o dati. "

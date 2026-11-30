@@ -194,9 +194,10 @@ class H(BaseHTTPRequestHandler):
                 return self._json({"reply": "Richiesta non valida.", "neuroni": [], "pezzi": []}, 400)
             with s.lock:
                 reply, nodes = core.chat(msg, s)
+                error = s.error
                 s.conversation.append({"id": time.time_ns(), "ora": time.strftime("%H:%M"), "tu": msg[:400], "jarvis": reply[:700]})
                 del s.conversation[:-6]
-            return self._json({"reply": reply, "neuroni": nodes, "pezzi": dividi(reply), "error": s.error}, 503 if s.error else 200)
+            return self._json({"reply": reply, "neuroni": nodes, "pezzi": dividi(reply), "error": error}, 503 if error else 200)
         if p in ("/tts", "/tts_stream"):
             t = d.get("text")
             if not isinstance(t, str) or not 0 < len(t) <= 16000:
@@ -242,6 +243,7 @@ class H(BaseHTTPRequestHandler):
 def make_server(port=PORTA, auth_token=None):
     httpd = ThreadingHTTPServer(("127.0.0.1", port), H)
     httpd.auth_token = auth_token or token(create=True)
+    httpd.daemon_threads = True
     return httpd
 
 

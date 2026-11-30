@@ -1,3 +1,7 @@
+# Fase 1 (branch di sviluppo, non rilasciato)
+
+Consultare [protocollo Fase 1](docs/FASE1.md) per avvio locale, modelli, autenticazione, test e rollback. Le istruzioni storiche sottostanti descrivono main e non sono tutte applicabili a questo branch.
+
 # J.A.R.V.I.S. 1.0 Base
 
 Un assistente personale **in italiano**, ispirato al maggiordomo digitale dei film: lo chiami con la voce
