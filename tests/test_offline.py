@@ -23,6 +23,9 @@ import server
 import cervello
 from local_ai import Core, OllamaProvider, Session, MODELS, ProviderError
 from local_memory import MarkdownMemory
+from startup_probe import probe
+from browser_sessions import BrowserSessions
+import local_auth
 
 TOKEN = "test-" + "x" * 40
 
@@ -91,8 +94,7 @@ class Tests(unittest.TestCase):
 
     def browser(self):
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-        with opener.open(self.base + "/access?token=" + TOKEN, timeout=5) as response:
-            self.assertEqual(response.status, 200)
+        self.assertEqual(self.request("/access", {"token":TOKEN}, opener)[0], 200)
         return opener
 
     def request(self, path, data=None, opener=None, headers=None):
@@ -110,12 +112,7 @@ class Tests(unittest.TestCase):
             return response.status, json.load(response)
 
     def test_01_start_without_env(self):
-        with tempfile.TemporaryDirectory() as td:
-            for n in ("impostazioni.py", "server.py", "local_ai.py", "local_memory.py", "local_auth.py", "cervello.py"):
-                Path(td, n).write_bytes(Path(n).read_bytes())
-            env = {k:v for k,v in os.environ.items() if not k.startswith(("JARVIS_", "GROQ_", "GEMINI_", "OLLAMA_"))}
-            p = subprocess.run([sys.executable, "-c", "import server; assert server.OFFLINE; s=server.make_server(0); s.server_close()"], cwd=td, env=env, capture_output=True, timeout=10)
-            self.assertEqual(p.returncode, 0, p.stderr.decode())
+        probe(3)
 
     def test_02_twenty_chat_requests_contract(self):
         browser = self.browser()
@@ -142,10 +139,27 @@ class Tests(unittest.TestCase):
         m = MarkdownMemory()
         with concurrent.futures.ThreadPoolExecutor(4) as pool:
             list(pool.map(m.save, [f"progetto unicorno {i}" for i in range(20)]))
-        self.assertEqual((cervello.CERVELLO/"note.md").read_text().count("progetto unicorno"),20)
+        lines=(cervello.CERVELLO/"note.md").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len([line for line in lines if "progetto unicorno" in line]),20)
+        for i in range(20):
+            self.assertEqual(sum(line.endswith(f"progetto unicorno {i}") for line in lines),1)
         text, nodes = m.search("unicorno")
         self.assertIn("unicorno",text)
         self.assertTrue(nodes)
+
+    def test_04b_utf8_restart(self):
+        phrase = "La città è più tranquilla lunedì perché il caffè costa 2,50 €"
+        MarkdownMemory().save(phrase)
+        self.assertIn(phrase, MarkdownMemory().search("caffè")[0])
+        code = ("import sys; from pathlib import Path; import cervello; from local_memory import MarkdownMemory; "
+                "cervello.CERVELLO=Path(sys.argv[1]); "
+                "assert sys.argv[2] in MarkdownMemory().search('caffè')[0]")
+        # ASCII transport of source and arguments avoids Windows console encoding issues.
+        code = code.replace("caffè", r"caff\u00e8").replace("sys.argv[2]", ascii(phrase))
+        p = subprocess.run([sys.executable,"-X","utf8=0","-c",code,str(cervello.CERVELLO)],
+                           capture_output=True, timeout=10)
+        self.assertEqual(p.returncode,0,p.stderr.decode("utf-8","replace"))
+        self.assertIn(phrase,(cervello.CERVELLO/"note.md").read_text(encoding="utf-8"))
 
     def test_05_network_and_indirect_paths(self):
         browser = self.browser()
@@ -205,6 +219,84 @@ class Tests(unittest.TestCase):
         self.request("/chat",{"message":"Jarvis ragiona"},a)
         self.assertEqual(self.request("/stato",opener=a)[1]["ragionamento"],"profondo")
         self.assertEqual(self.request("/stato",opener=b)[1]["ragionamento"],"rapido")
+
+    def test_11b_token_rotation_and_permissions(self):
+        with tempfile.TemporaryDirectory() as td, patch.object(local_auth,"TOKEN_FILE",Path(td)/"private"/"token"):
+            with self.assertRaises(FileNotFoundError):
+                local_auth.token()
+            old=local_auth.token(create=True)
+            if os.name=="posix":
+                self.assertEqual(local_auth.TOKEN_FILE.stat().st_mode & 0o777,0o600)
+                self.assertEqual(local_auth.TOKEN_FILE.parent.stat().st_mode & 0o777,0o700)
+            local_auth.rotate()
+            new=local_auth.token()
+            self.assertFalse(local_auth.valid(old,new))
+            self.assertTrue(local_auth.valid(new,new))
+        self.assertEqual(self.request("/access",{"token":"wrong"})[0],401)
+        self.assertEqual(self.request("/access",{})[0],401)
+        self.assertEqual(self.request("/access?token=redacted")[0],400)
+        self.assertEqual(self.request("/access",{"token":TOKEN},headers={"Origin":"https://evil.invalid"})[0],403)
+        values=[TOKEN]
+        original_source=self.http.token_source
+        try:
+            self.http.token_source=lambda:values[0]
+            a=self.browser()
+            values[0]="rotated-"+"z"*40
+            self.assertEqual(self.request("/stato",headers={"X-Jarvis-Token":TOKEN})[0],401)
+            self.assertEqual(self.request("/stato",opener=a)[0],401)
+            self.assertEqual(self.request("/access",{"token":TOKEN})[0],401)
+            self.assertEqual(self.request("/stato",headers={"X-Jarvis-Token":values[0]})[0],200)
+        finally:
+            self.http.token_source=original_source
+            self.http.current_token()
+
+    def test_11c_expiry_boundaries(self):
+        now=[0.0]
+        store=BrowserSessions(Session,clock=lambda:now[0],idle=30,maximum=80,capacity=1)
+        a=store.create()
+        self.assertIsNone(store.create())
+        now[0]=29.9
+        self.assertIsNotNone(store.get(a)) # polling
+        now[0]=30
+        self.assertIsNone(store.get(a))
+        b=store.create()
+        now[0]=59
+        self.assertIsNotNone(store.get(b,activity=True))
+        now[0]=88
+        self.assertIsNotNone(store.get(b,activity=True))
+        now[0]=109.9
+        self.assertIsNotNone(store.get(b))
+        now[0]=110
+        self.assertIsNone(store.get(b))
+        self.assertIsNotNone(store.create())
+        real=self.http.browser_sessions
+        now[0]=0
+        self.http.browser_sessions=BrowserSessions(Session,clock=lambda:now[0],idle=30,maximum=80,capacity=1)
+        try:
+            client=self.browser()
+            now[0]=29
+            self.assertEqual(self.request("/stato",opener=client)[0],200)
+            now[0]=30
+            self.assertEqual(self.request("/stato",opener=client)[0],401)
+            new=self.browser()
+            self.assertEqual(self.request("/stato",opener=new)[0],200)
+        finally:
+            self.http.browser_sessions=real
+
+    def test_11d_native_note_flow(self):
+        headers={"X-Jarvis-Token":TOKEN}
+        old=self.request("/nota",headers=headers)[1]
+        self.request("/chat",{"message":"domanda normale"},headers=headers)
+        self.assertEqual(self.request("/nota",headers=headers)[1],old)
+        self.request("/chat",{"message":"scrivi da copiare testo fittizio"},headers=headers)
+        new=self.request("/nota",headers=headers)[1]
+        self.assertNotEqual(new["id"],old["id"])
+        self.assertEqual(new["testo"],"testo fittizio")
+        self.assertEqual(self.request("/nota",headers=headers)[1],new)
+        self.assertEqual(self.request("/nota",opener=self.browser())[1]["testo"],"")
+        self.request("/chat",{"message":"appunta nota fittizia"},headers=headers)
+        self.assertEqual(self.request("/nota",headers=headers)[1],new)
+        self.assertIn("nota fittizia",MarkdownMemory().search("fittizia")[0])
 
     def test_12_browser_policy(self):
         html=Path("web/index.html").read_text()

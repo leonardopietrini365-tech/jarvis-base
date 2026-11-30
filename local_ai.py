@@ -161,6 +161,7 @@ class Core:
         self.register("annota", self._save)
         self.register("segna che", self._save)
         self.register("ricordati che", self._save)
+        self.register("scrivi da copiare", self._copy_note)
 
     def register(self, prefix, handler):
         if prefix in self.commands:
@@ -173,6 +174,16 @@ class Core:
         self.memory.save(text)
         return "Appuntato."
 
+    def _copy_note(self, text, session):
+        if not self.offline or not getattr(session, "allow_note", False):
+            return "Finestra note disponibile solo dal client nativo locale."
+        if not text.strip():
+            return "Indichi il testo da preparare."
+        reply = self.provider.generate([{"role": "system", "content": "Scrivi in italiano il testo richiesto da copiare, senza dichiarare azioni esterne."},
+                                        {"role": "user", "content": text}], session.deep)
+        session.note = {"id": time.time_ns(), "titolo": "TESTO DA COPIARE", "testo": reply}
+        return "Testo pronto nella finestra note."
+
     def chat(self, text, session):
         with session.lock:
             session.state, session.error = "elabora", None
@@ -181,7 +192,7 @@ class Core:
             except ProviderError as exc:
                 session.error = exc.code
                 return str(exc), []
-            except OSError:
+            except (OSError, UnicodeError):
                 session.error = "storage_error"
                 return "Impossibile accedere alla memoria locale.", []
             finally:

@@ -8,6 +8,7 @@ PY=${PYTHON:-python3}
 $PY server.py >> server.log 2>&1 &
 sleep 3
 if [ -d modelli/vosk-it ]; then $PY ascolta_sveglia.py >> ascolto.log 2>&1 & fi
-$PY -c 'from impostazioni import PORTA; from local_auth import token; print(f"Apri http://127.0.0.1:{PORTA}/access?token={token()}")'
+$PY -c 'from impostazioni import PORTA; print(f"Apri http://127.0.0.1:{PORTA}/access")'
+$PY -m local_auth path
 trap 'kill $(jobs -p) 2>/dev/null; echo; echo "Jarvis spento."' INT TERM
 wait

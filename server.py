@@ -15,27 +15,17 @@ from impostazioni import CARTELLA, HOST, PORTA, OFFLINE, PROFILO, env, nome_uten
 from local_ai import Core, Session, OllamaProvider, CloudProvider
 from local_memory import MarkdownMemory
 from local_auth import token, valid
+from browser_sessions import BrowserSessions
 
 memory = MarkdownMemory()
 core = Core(OllamaProvider(env) if OFFLINE else CloudProvider(env), memory, OFFLINE)
-sessions = {}
-session_guard = threading.Lock()
 native = Session()
 native.command = {"id": 0, "azione": ""}
+native.allow_note = True
 native.note = {"id": 0, "titolo": "", "testo": ""}
 native.window_mode = "auto"
 native.voice = True
 native.until = 0.0
-
-
-def _new_session():
-    with session_guard:
-        if len(sessions) >= 128:
-            return None
-        sid = secrets.token_urlsafe(32)
-        s = Session()
-        sessions[sid] = s
-        return sid
 
 
 def dividi(testo):
@@ -115,18 +105,22 @@ class H(BaseHTTPRequestHandler):
         if not self._origin_ok():
             self._json({"errore": "Origine non autorizzata"}, 403)
             return None
-        if valid(self.headers.get("X-Jarvis-Token", ""), self.server.auth_token):
+        expected = self.server.current_token()
+        if expected is None:
+            self._json({"errore": "Autenticazione locale non disponibile"}, 503)
+            return None
+        if valid(self.headers.get("X-Jarvis-Token", ""), expected):
             return native
         try:
             cookie = SimpleCookie(self.headers.get("Cookie", ""))
             sid = cookie["jarvis_session"].value
-            with session_guard:
-                s = sessions.get(sid)
+            s = self.server.browser_sessions.get(sid)
+            self.browser_sid = sid
             if s is not None:
                 return s
         except (KeyError, ValueError):
             pass
-        self._json({"errore": "Aprire Jarvis tramite URL di accesso locale."}, 401)
+        self._json({"errore": "Aprire /access per autenticarsi."}, 401)
         return None
 
     def do_GET(self):
@@ -135,17 +129,18 @@ class H(BaseHTTPRequestHandler):
         if p == "/access":
             if not self._origin_ok():
                 return self._json({"errore": "Origine non autorizzata"}, 403)
-            key = urllib.parse.parse_qs(u.query).get("token", [""])[0]
-            if not valid(key, self.server.auth_token):
-                return self._json({"errore": "Token non valido"}, 401)
-            sid = _new_session()
-            if not sid:
-                return self._json({"errore": "Limite sessioni raggiunto; riavviare Jarvis"}, 503)
-            self.send_response(303)
-            self.send_header("Set-Cookie", f"jarvis_session={sid}; HttpOnly; SameSite=Strict; Path=/")
-            self.send_header("Location", "/")
-            self.end_headers()
-            return
+            if u.query:
+                return self._json({"errore": "Non inserire il token nell'URL"}, 400)
+            return self._send(b"""<!doctype html><html lang="it"><meta charset="utf-8"><title>Accesso Jarvis</title>
+<h1>Accesso locale Jarvis</h1><p>Apri il file privato indicato da python -m local_auth path e incolla il token.</p>
+<form id="login"><label>Token <input id="key" type="password" autocomplete="off" required></label>
+<button>Accedi</button></form><p id="status"></p><script>
+document.getElementById('login').onsubmit=async e=>{e.preventDefault();
+const key=document.getElementById('key');const value=key.value;key.value='';
+try{const r=await fetch('/access',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:value})});
+if(r.ok)location.replace('/');else document.getElementById('status').textContent='Accesso rifiutato';}
+catch(e){document.getElementById('status').textContent='Server non disponibile';}};
+</script></html>""", "text/html; charset=utf-8")
         s = self._session()
         if s is None:
             return
@@ -160,7 +155,8 @@ class H(BaseHTTPRequestHandler):
         if p == "/finestre":
             return self._json({"posta": [], "conversazione": s.conversation[:], "ragionamento": "profondo" if s.deep else "rapido"})
         if p == "/nota":
-            return self._json(native.note if s is native else {"id": 0, "titolo": "", "testo": ""})
+            with native.lock:
+                return self._json(dict(native.note) if s is native else {"id": 0, "titolo": "", "testo": ""})
         if p == "/comando":
             return self._json(dict(native.command, voce=native.voice) if s is native else {"id": 0, "azione": "", "voce": False})
         if p == "/visibilita":
@@ -175,8 +171,10 @@ class H(BaseHTTPRequestHandler):
         return self._json({"errore": "Non trovato"}, 404)
 
     def do_POST(self):
-        s = self._session()
-        if s is None:
+        if not self._origin_ok():
+            return self._json({"errore": "Origine non autorizzata"}, 403)
+        s = None if self.path == "/access" else self._session()
+        if self.path != "/access" and s is None:
             return
         try:
             n = int(self.headers.get("Content-Length", 0))
@@ -188,10 +186,28 @@ class H(BaseHTTPRequestHandler):
         except (ValueError, UnicodeError):
             return self._json({"errore": "Richiesta non valida"}, 400)
         p = self.path
+        if p == "/access":
+            expected = self.server.current_token()
+            if expected is None:
+                return self._json({"errore": "Autenticazione non disponibile"}, 503)
+            if not valid(d.get("token", ""), expected):
+                return self._json({"errore": "Token non valido"}, 401)
+            sid = self.server.browser_sessions.create()
+            if not sid:
+                return self._json({"errore": "Limite sessioni raggiunto"}, 503)
+            self.send_response(200)
+            self.send_header("Set-Cookie", f"jarvis_session={sid}; HttpOnly; SameSite=Strict; Path=/")
+            self.send_header("Content-Length", "2")
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b"{}")
+            return
         if p == "/chat":
             msg = d.get("message")
             if not isinstance(msg, str) or not msg.strip() or len(msg) > 16000:
                 return self._json({"reply": "Richiesta non valida.", "neuroni": [], "pezzi": []}, 400)
+            if s is not native and self.server.browser_sessions.get(self.browser_sid, activity=True) is None:
+                return self._json({"errore": "Sessione scaduta"}, 401)
             with s.lock:
                 reply, nodes = core.chat(msg, s)
                 error = s.error
@@ -220,6 +236,8 @@ class H(BaseHTTPRequestHandler):
         if p == "/comando":
             action = d.get("azione")
             if action in ("ragiona", "rapido"):
+                if s is not native and self.server.browser_sessions.get(self.browser_sid, activity=True) is None:
+                    return self._json({"errore": "Sessione scaduta"}, 401)
                 with s.lock:
                     s.deep = action == "ragiona"
             elif s is native:
@@ -240,11 +258,45 @@ class H(BaseHTTPRequestHandler):
         pass
 
 
-def make_server(port=PORTA, auth_token=None):
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), H)
-    httpd.auth_token = auth_token or token(create=True)
-    httpd.daemon_threads = True
-    return httpd
+class LocalServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def current_token(self):
+        with self.auth_lock:
+            try:
+                current = self.token_source()
+            except (OSError, RuntimeError, ValueError):
+                self.browser_sessions.clear()
+                self.auth_token = None
+                return None
+            if current != self.auth_token:
+                self.browser_sessions.clear()
+                self.auth_token = current
+            return current
+
+
+def make_server(port=PORTA, auth_token=None, clock=time.monotonic, marker=None):
+    mark = marker or (lambda name: None)
+    mark("socket_begin")
+    httpd = LocalServer(("127.0.0.1", port), H)
+    mark("socket_end")
+    try:
+        mark("token_begin")
+        if auth_token is None:
+            httpd.auth_token = token(create=True)
+            httpd.token_source = token
+        else:
+            httpd.token_source = auth_token if callable(auth_token) else lambda: auth_token
+            httpd.auth_token = httpd.token_source()
+        mark("token_end")
+        httpd.auth_lock = threading.Lock()
+        httpd.browser_sessions = BrowserSessions(Session, clock=clock,
+            idle=int(env.get("JARVIS_SESSION_IDLE", "1800")),
+            maximum=int(env.get("JARVIS_SESSION_MAX", "28800")))
+        return httpd
+    except BaseException:
+        httpd.server_close()
+        raise
 
 
 if __name__ == "__main__":

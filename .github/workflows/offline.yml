@@ -19,6 +19,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Record actual checkout
+        run: git rev-parse HEAD
       - run: python -m compileall -q .
-      - run: python -m unittest discover -s tests -v
+      - name: Isolated startup diagnostic (10s unchanged)
+        run: python tests/startup_probe.py
+      - name: Full regression suite
+        if: always()
+        env:
+          PYTHONUTF8: '0'
+        run: python -m unittest discover -s tests -v
       - run: python hardware_info.py

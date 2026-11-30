@@ -44,7 +44,7 @@ def raccogli():
                           "testo": testo, "data": data})
 
     for f in sorted(CERVELLO.glob("*.md")):
-        corpo = f.read_text(errors="ignore")
+        corpo = f.read_text(encoding="utf-8-sig", errors="strict")
         if f.name == "note.md":
             for r in corpo.splitlines():
                 if r.startswith("- "):
@@ -61,7 +61,7 @@ def raccogli():
 
 def _leggi_indice():
     try:
-        return json.loads(INDICE.read_text())
+        return json.loads(INDICE.read_text(encoding="utf-8"))
     except Exception:
         return {}
 
@@ -108,7 +108,7 @@ def aggiorna_indice(pezzi, chiave):
             vivi = {p["id"] for p in pezzi}
             indice = {k: v for k, v in indice.items() if k in vivi}
             CERVELLO.mkdir(exist_ok=True)
-            INDICE.write_text(json.dumps(indice))
+            INDICE.write_text(json.dumps(indice), encoding="utf-8")
     return indice
 
 
